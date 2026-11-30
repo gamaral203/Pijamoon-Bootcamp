@@ -40,8 +40,21 @@ const cachePerguntas = new Map(); // pergunta normalizada → vetor
 export const normalizar = (texto) =>
   String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-/** O texto de cada produto que vira vetor: nome, categoria e descrição. */
-export const textoDoProduto = (p) => `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""}`;
+/**
+ * O texto de cada produto que vira vetor: nome, categoria, descrição e o
+ * "indicado para" (calor/frio, ocasião, estilo). Esse último campo existe
+ * para a busca: as descrições falam de temperatura de forma parecida, e sem
+ * o contexto explícito "calor" e "frio" ficavam perto dos mesmos produtos.
+ */
+export const textoDoProduto = (p) =>
+  `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""} Indicado para: ${p.indicadoPara ?? ""}.`;
+
+/**
+ * A pergunta vai dentro de uma frase no mesmo formato do texto dos produtos.
+ * Uma palavra solta ("calor") vira um vetor fraco; "Procuro um pijama
+ * indicado para: calor" fica comparável com o "Indicado para: ..." deles.
+ */
+export const textoDaPergunta = (pergunta) => `Procuro um pijama indicado para: ${pergunta}`;
 
 export function cosseno(a, b) {
   let produto = 0;
@@ -139,9 +152,10 @@ export function buscarPorPalavras(produtos, pergunta) {
  *
  * Os números vieram de buscas reais na loja: com folga de 0,08, "pijama para
  * o frio" trazia também um pijama de short, e "estampa de flores", 5 dos 6
- * produtos. Com 0,04, cada busca traz só o que faz sentido.
+ * produtos. Com 0,04, cada busca traz só o que faz sentido. O mínimo é baixo
+ * (0,2) porque buscas de uma palavra só ("calor") têm similaridade menor.
  */
-export const CORTE = { minimo: 0.3, folgaDoMelhor: 0.04 };
+export const CORTE = { minimo: 0.2, folgaDoMelhor: 0.04 };
 
 export function escolherResultados(pontuados) {
   const ordenados = [...pontuados].sort((a, b) => b.pontuacao - a.pontuacao);
@@ -156,7 +170,7 @@ async function buscarPorSignificado(chave, produtos, pergunta) {
   let vetor = cachePerguntas.get(chaveCache);
   if (!vetor) {
     if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
-    [vetor] = await gerarVetores(chave, [pergunta]);
+    [vetor] = await gerarVetores(chave, [textoDaPergunta(pergunta)]);
     if (cachePerguntas.size >= 200) cachePerguntas.delete(cachePerguntas.keys().next().value);
     cachePerguntas.set(chaveCache, vetor);
   }
