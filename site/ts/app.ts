@@ -290,6 +290,56 @@
     });
 
     renderizarProdutos(filtrado);
+
+    // O filtro por nome não achou nada? Tenta pelo significado, depois de uma
+    // pausa na digitação (debounce): assim não vai uma busca por letra.
+    if (buscaAgendada) clearTimeout(buscaAgendada);
+    if (termo.length >= 3 && filtrado.length === 0) {
+      buscaAgendada = setTimeout(() => buscarPorSignificado(campoBusca.value.trim()), 700);
+    }
+  }
+
+  /* ============================================================
+   * Busca inteligente (semântica)
+   * ============================================================ */
+
+  let buscaAgendada: ReturnType<typeof setTimeout> | null = null;
+  let ultimaPergunta = "";
+
+  /**
+   * Procura pelo SIGNIFICADO, e não pelas palavras: "algo fresquinho pro
+   * verão" acha a camisola de alcinha. Quem faz a mágica é a API
+   * (GET /api/products/search, com embeddings da OpenAI); aqui o site só
+   * mostra os produtos na ordem que ela devolveu. Se a API não puder usar a
+   * OpenAI, ela mesma responde com a busca por palavras (modo "palavras").
+   */
+  async function buscarPorSignificado(pergunta: string): Promise<void> {
+    if (pergunta.length < 2 || pergunta === ultimaPergunta) return;
+    ultimaPergunta = pergunta;
+    statusBusca.textContent = "Procurando pelo significado…";
+
+    try {
+      const resposta = await fetch(`/api/products/search?q=${encodeURIComponent(pergunta)}`);
+      if (!resposta.ok) throw new Error(String(resposta.status));
+      const { modo, resultados }: { modo: string; resultados: { id: string }[] } = await resposta.json();
+
+      // a pessoa continuou digitando enquanto a resposta vinha: ignora a velha
+      if (campoBusca.value.trim() !== pergunta) return;
+
+      const porId = new Map(catalogo.map((produto) => [produto.id, produto]));
+      const lista = resultados
+        .map((r) => porId.get(r.id))
+        .filter((produto): produto is Produto => produto !== undefined)
+        .filter((produto) => categoriaAtual === "todas" || produto.categoria === categoriaAtual);
+
+      renderizarProdutos(lista);
+      if (lista.length > 0 && modo === "semantica") {
+        statusBusca.textContent = `✨ ${lista.length} produto(s) pela busca inteligente.`;
+      }
+    } catch {
+      // sem conexão ou limite da API: fica o resultado do filtro por nome
+      statusBusca.textContent = "Não deu para usar a busca inteligente agora.";
+    }
   }
 
   /* ============================================================
@@ -317,7 +367,18 @@
     }
   }
 
-  campoBusca.addEventListener("input", aplicarFiltros);
+  campoBusca.addEventListener("input", () => {
+    ultimaPergunta = ""; // texto novo: a busca inteligente pode rodar de novo
+    aplicarFiltros();
+  });
+
+  // Enter = busca inteligente na hora, mesmo que o filtro por nome tenha achado algo.
+  campoBusca.addEventListener("keydown", (evento: KeyboardEvent) => {
+    if (evento.key !== "Enter") return;
+    evento.preventDefault();
+    if (buscaAgendada) clearTimeout(buscaAgendada);
+    buscarPorSignificado(campoBusca.value.trim());
+  });
 
   iniciar();
 })();

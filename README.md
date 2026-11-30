@@ -21,7 +21,7 @@ O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada e
 
 - **Já no ar, na conta do desafio:** site no CloudFront (S3 privado com OAC) com o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)), API Gateway com throttling, serviço de catálogo (Lambda + DynamoDB), checkout orientado a eventos (EventBridge, SQS e DLQ), serviço de pedidos integrado ao checkout do site, login com Amazon Cognito, alerta de custo no AWS Budgets e as stacks CDK.
 - **Próximas etapas:** CI/CD.
-- **Extras no ar:** alarmes do CloudWatch, carrinho salvo no servidor e mensagem personalizada no pedido com Amazon Bedrock (segundo consumidor do evento de pedido).
+- **Extras no ar:** busca semântica com embeddings da OpenAI, alarmes do CloudWatch, carrinho salvo no servidor e mensagem personalizada no pedido com Amazon Bedrock (segundo consumidor do evento de pedido).
 
 Cada serviço tem a sua própria função e a sua própria tabela: o checkout não grava na tabela de pedidos, ele só avisa que um pedido foi feito.
 
@@ -110,6 +110,8 @@ Com o site dentro da franquia gratuita do CloudFront, quase todo o custo são os
 | **2 por segundo (o escolhido)** | 5,2 milhões | US$ 5,18 | US$ 1,21 | US$ 1,04 | **US$ 7,43** |
 
 O limite começou em 5 por segundo e baixou para 2 depois desta conta: US$ 18,58 ficava perto demais do teto, ainda mais com um throttling aproximado. Com 2 por segundo, mesmo um ataque contínuo fica abaixo da metade do limite, e o alerta de 25% (US$ 5) avisa bem antes.
+
+**Busca semântica com teto.** Cada busca custa frações de centavo nos créditos da OpenAI (`text-embedding-3-small`). Na AWS, o custo é praticamente zero: a chave fica no SSM Parameter Store no nível padrão, que é grátis, e a Lambda e a tabela do contador cobram por uso. Para proteger os créditos, a rota passa pelo throttling da API, perguntas repetidas ficam em cache e há um limite de **500 buscas por dia**.
 
 **Bedrock com teto.** Cada mensagem custa cerca de US$ 0,00003 (Amazon Nova Micro: US$ 0,035 por milhão de tokens de entrada e US$ 0,14 por milhão de saída). Mas alguém criando pedidos sem parar chegaria a uns US$ 150 no mês. Por isso há um limite de **200 mensagens por dia**, com um contador atômico no DynamoDB. Passou disso, vai uma mensagem padrão sem chamar o modelo, e o pior caso fica em cerca de US$ 0,20 por mês.
 
@@ -309,6 +311,18 @@ Depois de corrigir a causa, as mensagens da DLQ voltam para a fila com um comand
 aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN da fila de pedidos> --profile desafio
 ```
 
+### Busca semântica (com aprovação do supervisor)
+
+- [x] Buscar produtos pelo significado, e não só pelas palavras, com embeddings da OpenAI
+
+A busca comum procura palavras ("pijama" acha "pijama"). A semântica procura significado: "algo fresquinho pro verão" acha a camisola de alcinha. Cada texto vira um vetor (um ponto num "mapa de significados") e buscar é achar os produtos mais próximos da pergunta, por similaridade de cosseno.
+
+- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Eles são calculados uma vez, e só a pergunta vai para a OpenAI a cada busca.
+- **Rota aberta, como o catálogo:** `GET /api/products/search?q=...`.
+- **A chave da OpenAI** fica no SSM Parameter Store como SecureString, cadastrada à mão pela CLI. Ela nunca passa pelo código, pelo GitHub nem pelo site, e só a Lambda de busca pode lê-la.
+- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
+- **No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar Enter, ou sozinha quando o filtro por nome não acha nada.
+
 ### Extras, se houver tempo
 
 - [x] Carrinho no back-end, com serviço e tabela próprios
@@ -377,6 +391,14 @@ npx cdk deploy PijamoonCustos PijamoonStack PijamoonSite --profile desafio -c em
 - O e-mail vem por contexto (`-c`) e nunca fica no repositório. Sem ele, a stack de custos não é criada e o disjuntor não manda e-mail.
 - Dois e-mails da AWS chegam para confirmar: o canal de notificações do Budgets e a inscrição no tópico do disjuntor.
 - No fim, a saída `PijamoonSite.UrlLoja` é a URL pública da loja.
+
+### Busca semântica: cadastrar a chave da OpenAI (uma vez)
+
+```bash
+aws ssm put-parameter --name /pijamoon/openai-api-key --type SecureString --value "<chave da OpenAI>" --profile desafio
+```
+
+Sem a chave, a busca funciona por palavras. Vale também pôr um limite de gasto no painel da OpenAI.
 
 ### 3. Ligar o deploy automático (uma vez)
 

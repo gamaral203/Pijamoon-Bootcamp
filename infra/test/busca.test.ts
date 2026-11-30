@@ -1,0 +1,159 @@
+import * as cdk from 'aws-cdk-lib/core';
+import { Match, Template } from 'aws-cdk-lib/assertions';
+import { PijamoonStack } from '../lib/pijamoon-stack';
+
+// Lambda da busca sem AWS e sem OpenAI: SSM, DynamoDB e fetch são falsos.
+const enviarDynamo = jest.fn();
+const enviarSsm = jest.fn();
+const contador = { total: 0 };
+
+jest.mock('@aws-sdk/client-dynamodb', () => ({ DynamoDBClient: jest.fn() }), { virtual: true });
+jest.mock(
+  '@aws-sdk/lib-dynamodb',
+  () => ({
+    DynamoDBDocumentClient: { from: () => ({ send: enviarDynamo }) },
+    QueryCommand: jest.fn((e) => ({ tipo: 'query', ...e })),
+    UpdateCommand: jest.fn((e) => ({ tipo: 'update', ...e })),
+  }),
+  { virtual: true },
+);
+jest.mock(
+  '@aws-sdk/client-ssm',
+  () => ({ SSMClient: jest.fn(() => ({ send: enviarSsm })), GetParameterCommand: jest.fn((e) => e) }),
+  { virtual: true },
+);
+
+process.env.TABELA_PRODUTOS = 'produtos';
+process.env.TABELA_BUSCA = 'busca';
+process.env.PARAMETRO_CHAVE = '/pijamoon/openai-api-key';
+process.env.LIMITE_DIARIO = '3';
+
+const PRODUTOS = [
+  { id: 'camisola-limonada', nome: 'Camisola Limonada', categoria: 'camisola', descricao: 'Camisola de alcinha, fresquinha e leve para noites quentes.' },
+  { id: 'pijama-canela', nome: 'Pijama Canela Aconchego', categoria: 'americano', descricao: 'Regata e short canelados.' },
+  { id: 'pijama-estrelas', nome: 'Pijama Estrelas Xadrez', categoria: 'longo', descricao: 'Calça e blusa de manga longa, quentinho para o inverno.' },
+];
+// Vetores falsos de 3 dimensões: "verão" fica perto da camisola, "inverno" perto das estrelas.
+const VETOR: Record<string, number[]> = {
+  'camisola-limonada': [1, 0.1, 0],
+  'pijama-canela': [0.6, 0.6, 0],
+  'pijama-estrelas': [0, 0.1, 1],
+};
+const vetorDaPergunta = (texto: string) => (/ver[aã]o|calor|fresc/i.test(texto) ? [1, 0, 0] : /inverno|frio/i.test(texto) ? [0, 0, 1] : [0.3, 0.3, 0.3]);
+
+const fetchFalso = jest.fn();
+(global as any).fetch = fetchFalso;
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+let busca: any;
+const carregarLambda = () => {
+  jest.isolateModules(() => {
+    busca = require('../../backend/busca/index.mjs');
+  });
+};
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+const pedir = (q?: string) => busca.handler({ queryStringParameters: q === undefined ? undefined : { q } });
+const corpo = async (q: string) => JSON.parse((await pedir(q)).body);
+
+beforeEach(() => {
+  contador.total = 0;
+  enviarSsm.mockReset().mockResolvedValue({ Parameter: { Value: 'sk-teste' } });
+  enviarDynamo.mockReset().mockImplementation(async (c: any) => {
+    if (c.tipo === 'query') return { Items: PRODUTOS };
+    // contador diário com a condição do limite (e a palavra reservada por apelido)
+    expect(c.UpdateExpression).toContain('#total');
+    if (contador.total >= c.ExpressionAttributeValues[':limite']) {
+      throw Object.assign(new Error('limite'), { name: 'ConditionalCheckFailedException' });
+    }
+    contador.total += 1;
+    return {};
+  });
+  fetchFalso.mockReset().mockImplementation(async (_url: string, opcoes: any) => {
+    const { input } = JSON.parse(opcoes.body);
+    const data = input.map((texto: string, index: number) => {
+      const produto = PRODUTOS.find((p) => texto.startsWith(p.nome));
+      return { index, embedding: produto ? VETOR[produto.id] : vetorDaPergunta(texto) };
+    });
+    return { ok: true, json: async () => ({ data }) };
+  });
+  carregarLambda(); // memória limpa a cada teste (vetores e cache)
+});
+
+describe('Lambda da busca', () => {
+  test('acha por significado: "algo fresquinho pro verão" traz a camisola primeiro', async () => {
+    const { modo, resultados } = await corpo('algo fresquinho pro verão');
+    expect(modo).toBe('semantica');
+    expect(resultados[0].id).toBe('camisola-limonada');
+    expect(resultados.map((r: any) => r.id)).not.toContain('pijama-estrelas');
+  });
+
+  test('"pijama para o frio" traz o de inverno', async () => {
+    expect((await corpo('pijama para o frio')).resultados[0].id).toBe('pijama-estrelas');
+  });
+
+  test('os vetores dos produtos são calculados uma vez; pergunta repetida não gasta de novo', async () => {
+    await corpo('algo fresquinho pro verão');
+    await corpo('Algo fresquinho pro VERÃO'); // mesma pergunta normalizada
+    await corpo('pijama para o frio');
+    // 1 chamada para os produtos + 2 perguntas diferentes
+    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    expect(contador.total).toBe(2);
+  });
+
+  test('passado o limite do dia, cai para a busca por palavras', async () => {
+    await corpo('verão 1');
+    await corpo('verão 2');
+    await corpo('verão 3');
+    const { modo, resultados } = await corpo('camisola de alcinha'); // 4ª pergunta, limite = 3
+    expect(modo).toBe('palavras');
+    expect(resultados[0].id).toBe('camisola-limonada');
+  });
+
+  test('sem a chave no SSM, usa a busca por palavras', async () => {
+    enviarSsm.mockRejectedValue(Object.assign(new Error('não existe'), { name: 'ParameterNotFound' }));
+    expect((await corpo('canelados')).modo).toBe('palavras');
+    expect(fetchFalso).not.toHaveBeenCalled();
+  });
+
+  test('se a OpenAI falhar, usa a busca por palavras', async () => {
+    fetchFalso.mockResolvedValue({ ok: false, status: 429 });
+    const { modo, resultados } = await corpo('inverno');
+    expect(modo).toBe('palavras');
+    expect(resultados[0].id).toBe('pijama-estrelas');
+  });
+
+  test('a chave vai só no cabeçalho para a OpenAI, com o modelo de embeddings', async () => {
+    await corpo('verão');
+    const [url, opcoes] = fetchFalso.mock.calls[0];
+    expect(url).toBe('https://api.openai.com/v1/embeddings');
+    expect(opcoes.headers.authorization).toBe('Bearer sk-teste');
+    expect(JSON.parse(opcoes.body).model).toBe('text-embedding-3-small');
+  });
+
+  test.each([[undefined], ['a'], ['x'.repeat(101)]])('recusa busca vazia, curta ou longa demais (%s)', async (q) => {
+    expect((await pedir(q as any)).statusCode).toBe(400);
+  });
+
+  test('a busca por palavras ignora acentos e maiúsculas', () => {
+    expect(busca.buscarPorPalavras(PRODUTOS, 'INVERNO quentinho')[0].id).toBe('pijama-estrelas');
+    expect(busca.normalizar('Verão')).toBe('verao');
+  });
+});
+
+describe('infra da busca', () => {
+  const template = Template.fromStack(new PijamoonStack(new cdk.App(), 'TesteBusca'));
+
+  test('a rota de busca é aberta, como o catálogo', () => {
+    const [rota] = Object.values(template.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey: 'GET /api/products/search' } }));
+    expect(rota.Properties.AuthorizationType ?? 'NONE').toBe('NONE');
+  });
+
+  test('a Lambda de busca só lê o parâmetro da chave da OpenAI', () => {
+    const policies = template.findResources('AWS::IAM::Policy', { Properties: { PolicyName: Match.stringLikeRegexp('FuncaoBusca') } });
+    const declaracao = Object.values(policies)
+      .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
+      .find((d: any) => d.Action === 'ssm:GetParameter');
+    expect(JSON.stringify(declaracao.Resource)).toContain('parameter/pijamoon/openai-api-key');
+  });
+});
