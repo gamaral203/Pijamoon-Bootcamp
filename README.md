@@ -11,39 +11,9 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 - **Front headless:** site estático em HTML, CSS e TypeScript, que só conversa com o back-end por API.
 - **Catálogo síncrono:** o navegador pede os produtos e recebe a resposta na hora.
 - **Checkout assíncrono:** o checkout publica um evento e responde na hora com `202 Accepted`. O pedido é criado depois, por outro serviço, a partir de uma fila.
-- **Busca semântica:** a busca entende o que o cliente quer dizer, e não só as palavras que ele digitou (veja abaixo).
+- **Busca semântica:** a busca entende o que o cliente quer dizer, e não só as palavras que ele digitou ([veja a demonstração](#-destaque-busca-semântica)).
 - **Infraestrutura como código:** tudo é criado e removido com o CDK (`cdk deploy` e `cdk destroy`), sem passos manuais no console.
 - **Entrega contínua:** cada merge na `main` é testado e implantado pelo GitHub Actions, sem nenhuma chave da AWS guardada no GitHub.
-
-## ✨ Destaque: busca semântica
-
-Na vitrine, o cliente pode buscar **do jeito que fala**. Em vez de procurar palavras, a busca procura **significado**, com embeddings da OpenAI:
-
-| O cliente digita | A loja encontra | Por quê |
-| --- | --- | --- |
-| "algo fresquinho pro verão" | Camisola Limonada | "fresquinha e leve, perfeita pras noites mais quentes" |
-| "pijama para o frio" | Pijama Jardim Encantado | o único com calça comprida, "mantém o pé quentinho" |
-| "estampa de flores" | Pijama Jardim Encantado | "estampa de florzinhas coloridas" |
-| "presente fofo para minha namorada" | Pijama Poá dos Sonhos | "doce e confortável", em lilás e rosa |
-
-Nenhuma dessas buscas tem palavra em comum com o nome do produto. Os resultados acima foram medidos na loja no ar.
-
-**Como funciona:**
-
-1. Cada produto (nome, categoria e descrição) vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado na memória da Lambda.
-2. A pergunta do cliente também vira vetor, com o modelo `text-embedding-3-small` da OpenAI.
-3. A Lambda compara os vetores (**similaridade de cosseno**) e devolve os produtos mais próximos da pergunta.
-
-**Decisões que vale destacar:**
-
-- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
-- **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está nas descrições do catálogo; para melhorar um resultado, melhora-se a descrição.
-- **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
-- **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
-- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
-- **Sensibilidade ajustada com dados reais:** o corte (similaridade mínima de 0,3 e no máximo 0,04 abaixo do melhor resultado) foi calibrado com buscas de verdade, para não trazer produtos sem relação.
-
-**No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada.
 
 ## Arquitetura
 
@@ -332,6 +302,50 @@ Com login, o carrinho também fica salvo no servidor (`GET` e `PUT /api/cart`, c
 - [x] Mensagem personalizada no pedido com Amazon Bedrock, como um segundo consumidor do evento de pedido
 
 O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é gerada pelo Amazon Nova Micro, o modelo mais barato disponível na conta, com no máximo 200 mensagens por dia. O mesmo evento repetido não chama o Bedrock de novo, e se o modelo falhar vai uma mensagem padrão: o recado é um enfeite e não pode quebrar o pedido. Contra injeção de prompt, o nome do cliente entra limpo e curto, num bloco marcado como dados, e o site mostra a resposta como texto puro. O recado aparece na tela de pedido recebido, pela rota `GET /api/orders/{id}/mensagem`, que exige login e só responde ao dono do pedido.
+
+
+### ✨ Destaque: busca semântica
+
+<p align="center">
+  <img src="docs/busca-semantica.gif" width="720" alt="Demonstração na loja: o cliente digita 'algo fresquinho pro verão', aperta Enter e a vitrine mostra a Camisola Limonada">
+</p>
+
+> [!TIP]
+> Na vitrine, o cliente busca **do jeito que fala**. A busca procura o **significado** da pergunta, e não só as palavras: "algo fresquinho pro verão" encontra a camisola de alcinha, mesmo sem nenhuma palavra em comum com o nome dela.
+
+| 🔎 O cliente digita | 🛍️ A loja encontra | 💡 Por quê |
+| --- | --- | --- |
+| "algo fresquinho pro verão" | **Camisola Limonada** | "fresquinha e leve, perfeita pras noites mais quentes" |
+| "pijama para o frio" | **Pijama Jardim Encantado** | o único com calça comprida, "mantém o pé quentinho" |
+| "estampa de flores" | **Pijama Jardim Encantado** | "estampa de florzinhas coloridas" |
+| "presente fofo para minha namorada" | **Pijama Poá dos Sonhos** | "doce e confortável", em lilás e rosa |
+| "algo clássico e elegante" | **Pijama Laço de Lua** | "um clássico atemporal pra dormir com estilo" |
+
+<sub>Resultados medidos na loja no ar, com a OpenAI.</sub>
+
+<details>
+<summary><b>Como funciona</b></summary>
+
+1. Cada produto (nome, categoria, descrição e "indicado para") vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado na memória da Lambda.
+2. A pergunta do cliente também vira vetor, com o modelo `text-embedding-3-small` da OpenAI.
+3. A nota de cada produto é **híbrida**: a **similaridade de cosseno** entre os vetores (o significado) mais um bônus pelas palavras da pergunta que aparecem no produto. Com uma palavra só ("calor"), as notas de significado ficam muito próximas, e o bônus decide; em frases sem palavra em comum, decide o significado.
+4. A API devolve só os produtos perto do melhor resultado, e o site rola até a vitrine para mostrar.
+
+</details>
+
+<details>
+<summary><b>Decisões técnicas</b></summary>
+
+- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
+- **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está no texto do catálogo (`infra/dados/produtos.json`); para melhorar um resultado, melhora-se o texto, como foi feito com o campo "indicado para".
+- **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
+- **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
+- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
+- **Calibrada com buscas reais:** os números do corte e do bônus vieram de buscas medidas na loja, e os testes automatizados usam o catálogo de verdade.
+
+</details>
+
+**No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada.
 
 ## Estrutura
 
