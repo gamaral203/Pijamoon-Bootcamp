@@ -336,6 +336,9 @@
       if (lista.length > 0 && modo === "semantica") {
         statusBusca.textContent = `✨ ${lista.length} produto(s) pela busca inteligente.`;
       }
+      // A busca fica no cabeçalho e a vitrine fica abaixo do carrossel: rola até
+      // os resultados, senão quem buscou não vê nada mudar na tela.
+      statusBusca.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch {
       // sem conexão ou limite da API: fica o resultado do filtro por nome
       statusBusca.textContent = "Não deu para usar a busca inteligente agora.";
