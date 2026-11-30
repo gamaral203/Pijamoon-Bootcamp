@@ -75,7 +75,7 @@
     <section class="diagrama-bff" aria-label="Arquitetura atual">
       <h2>A arquitetura hoje</h2>
       <ul class="como-fiz-lista">
-        <li><strong>Site:</strong> CloudFront na frente de um S3 privado. Enquanto o CloudFront esteve bloqueado na conta, o site rodou no Amplify; quando liberaram, voltei para o CloudFront, que tem 1 TB por mês de tráfego grátis.</li>
+        <li><strong>Site:</strong> CloudFront na frente de um S3 privado (OAC), com 1 TB por mês de tráfego grátis e invalidação de cache automática a cada deploy.</li>
         <li><strong>API:</strong> API Gateway com limite de requisições. O checkout e os pedidos exigem login (Amazon Cognito, token JWT).</li>
         <li><strong>Catálogo (síncrono):</strong> Lambda + DynamoDB, com cache de 60 s na memória da Lambda.</li>
         <li><strong>Checkout (assíncrono):</strong> responde na hora com <code>202 Accepted</code> e publica um evento. EventBridge → fila SQS (com DLQ) → Lambda grava o pedido, uma vez só.</li>
@@ -83,7 +83,7 @@
         <li><strong>Entrega:</strong> tudo em AWS CDK (4 stacks), testado a cada pull request e implantado a cada merge pelo GitHub Actions, sem nenhuma chave da AWS guardada no GitHub (OIDC).</li>
       </ul>
       <figure>
-        <img src="https://raw.githubusercontent.com/gamaral203/Pijamoon-Bootcamp/main/docs/arquitetura.png" alt="Diagrama de arquitetura da Pijamoon na AWS: clientes, Amplify, API Gateway com Cognito, serviços de catálogo, checkout e pedidos com EventBridge, SQS e DynamoDB, disjuntor de custo e deploy pelo GitHub Actions." loading="lazy">
+        <img src="https://raw.githubusercontent.com/gamaral203/Pijamoon-Bootcamp/main/docs/arquitetura.png" alt="Diagrama de arquitetura da Pijamoon na AWS: clientes, CloudFront, API Gateway com Cognito, serviços de catálogo e busca semântica, checkout e pedidos com EventBridge, SQS e DynamoDB, disjuntor de custo e deploy pelo GitHub Actions." loading="lazy">
         <figcaption>Os detalhes, as decisões e os custos estão no <a href="https://github.com/gamaral203/Pijamoon-Bootcamp#readme" target="_blank" rel="noopener">README do projeto</a>.</figcaption>
       </figure>
     </section>

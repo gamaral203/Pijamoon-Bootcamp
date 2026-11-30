@@ -4,14 +4,46 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 
 **🌐 Loja no ar:** https://dd63n35ax2yh8.cloudfront.net
 
-> ✅ **Etapas obrigatórias concluídas.** O andamento está no [Roadmap](#roadmap), e as instruções para implantar e remover estão em [Como implantar](#como-implantar).
+> ✅ **Etapas obrigatórias e extras concluídos.** O andamento está no [Roadmap](#roadmap), e as instruções para implantar e remover estão em [Como implantar](#como-implantar).
 
 ## Visão geral
 
 - **Front headless:** site estático em HTML, CSS e TypeScript, que só conversa com o back-end por API.
 - **Catálogo síncrono:** o navegador pede os produtos e recebe a resposta na hora.
 - **Checkout assíncrono:** o checkout publica um evento e responde na hora com `202 Accepted`. O pedido é criado depois, por outro serviço, a partir de uma fila.
+- **Busca semântica:** a busca entende o que o cliente quer dizer, e não só as palavras que ele digitou (veja abaixo).
 - **Infraestrutura como código:** tudo é criado e removido com o CDK (`cdk deploy` e `cdk destroy`), sem passos manuais no console.
+- **Entrega contínua:** cada merge na `main` é testado e implantado pelo GitHub Actions, sem nenhuma chave da AWS guardada no GitHub.
+
+## ✨ Destaque: busca semântica
+
+Na vitrine, o cliente pode buscar **do jeito que fala**. Em vez de procurar palavras, a busca procura **significado**, com embeddings da OpenAI:
+
+| O cliente digita | A loja encontra | Por quê |
+| --- | --- | --- |
+| "algo fresquinho pro verão" | Camisola Limonada | "fresquinha e leve, perfeita pras noites mais quentes" |
+| "pijama para o frio" | Pijama Jardim Encantado | o único com calça comprida, "mantém o pé quentinho" |
+| "estampa de flores" | Pijama Jardim Encantado | "estampa de florzinhas coloridas" |
+| "presente fofo para minha namorada" | Pijama Poá dos Sonhos | "doce e confortável", em lilás e rosa |
+
+Nenhuma dessas buscas tem palavra em comum com o nome do produto. Os resultados acima foram medidos na loja no ar.
+
+**Como funciona:**
+
+1. Cada produto (nome, categoria e descrição) vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado na memória da Lambda.
+2. A pergunta do cliente também vira vetor, com o modelo `text-embedding-3-small` da OpenAI.
+3. A Lambda compara os vetores (**similaridade de cosseno**) e devolve os produtos mais próximos da pergunta.
+
+**Decisões que vale destacar:**
+
+- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
+- **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está nas descrições do catálogo; para melhorar um resultado, melhora-se a descrição.
+- **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
+- **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
+- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
+- **Sensibilidade ajustada com dados reais:** o corte (similaridade mínima de 0,3 e no máximo 0,04 abaixo do melhor resultado) foi calibrado com buscas de verdade, para não trazer produtos sem relação.
+
+**No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada.
 
 ## Arquitetura
 
@@ -19,9 +51,9 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 
 O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code.
 
-- **Já no ar, na conta do desafio:** site no CloudFront (S3 privado com OAC) com o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)), API Gateway com throttling, serviço de catálogo (Lambda + DynamoDB), checkout orientado a eventos (EventBridge, SQS e DLQ), serviço de pedidos integrado ao checkout do site, login com Amazon Cognito, alerta de custo no AWS Budgets e as stacks CDK.
-- **Próximas etapas:** CI/CD.
-- **Extras no ar:** busca semântica com embeddings da OpenAI, alarmes do CloudWatch, carrinho salvo no servidor e mensagem personalizada no pedido com Amazon Bedrock (segundo consumidor do evento de pedido).
+- **Site:** CloudFront na frente de um S3 privado (OAC), com o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
+- **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica, checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho.
+- **Operação:** alarmes do CloudWatch, alerta de custo no AWS Budgets e deploy contínuo pelo GitHub Actions.
 
 Cada serviço tem a sua própria função e a sua própria tabela: o checkout não grava na tabela de pedidos, ele só avisa que um pedido foi feito.
 
@@ -119,40 +151,17 @@ O que não entra na arquitetura por custo fixo: ElastiCache, NAT Gateway, o fire
 
 ## Decisões de arquitetura
 
-### Hospedagem do site: CloudFront com disjuntor de custo
+### Hospedagem do site: CloudFront + S3 com disjuntor de custo
 
-**Decisões:** Gabriel Amaral, autor do projeto. A primeira em 27/11/2026, quando o CloudFront estava bloqueado na conta; a segunda no mesmo dia, quando ele foi liberado.
+**Decisão:** Gabriel Amaral, autor do projeto, alinhada com o supervisor, que pediu S3 + CloudFront para trabalhar também a invalidação de cache.
 
-#### 1ª decisão: Amplify Hosting, enquanto o CloudFront estava bloqueado
-
-A conta do desafio tinha uma regra da organização (SCP) que negava todo o CloudFront. As opções avaliadas foram:
-
-| Opção | HTTPS | `/api/*` no mesmo domínio | Tudo no CDK e na AWS |
-| --- | --- | --- | --- |
-| S3 como site estático (bucket público) | ❌ só `http://` | ❌ precisaria de CORS | ✅ |
-| **Amplify Hosting (escolhida)** | ✅ | ✅ regra de proxy | ✅ |
-| Vercel, Netlify ou outro serviço de fora | ✅ | ✅ | ❌ (o desafio pede a loja na AWS) |
-
-O Amplify cobra US$ 0,15 por GB entregue e não tem limite de requisições. Para não pagar o firewall (AWS WAF, US$ 15 por mês fixos), entrou um **disjuntor de custo**, que tirava o site do ar se o tráfego disparasse. Ele foi testado na conta: com o alarme forçado, o site saiu do ar em menos de 10 s, e o e-mail de alarme chegou.
-
-#### 2ª decisão: voltar para o CloudFront, quando ele foi liberado
-
-Com o CloudFront liberado, decidi migrar, porque ele **diminui o custo e o risco**:
-
-| | Amplify Hosting | **CloudFront (atual)** |
-| --- | --- | --- |
-| Tráfego do site | US$ 0,15 por GB, desde o primeiro byte | **1 TB por mês grátis**, para sempre (nível gratuito permanente) |
-| Um ataque de download precisa de | ~67 GB para custar US$ 10 | mais de 1 TB só para começar a custar |
-| Peças | App, branch e publicação por custom resource | Distribuição, OAC e uma CloudFront Function |
-
-O desenho final:
-
-- **Bucket privado com Origin Access Control:** só o CloudFront lê o bucket.
-- **`/api/*` vai para o API Gateway sem cache,** com todos os métodos (o checkout usa `POST` e o carrinho usa `PUT`) e o cabeçalho `Authorization` do login repassado.
+- **Bucket privado com Origin Access Control (OAC):** só o CloudFront lê o bucket.
+- **`/api/*` vai para o API Gateway sem cache,** com todos os métodos (o checkout usa `POST` e o carrinho usa `PUT`) e o cabeçalho `Authorization` do login repassado. O site e a API ficam no mesmo domínio, sem CORS.
 - **Uma CloudFront Function de poucas linhas** completa os endereços de pasta (`/pedidos/` vira `/pedidos/index.html`), porque o S3 privado não faz isso sozinho. Ela fica dentro do nível gratuito de 2 milhões de execuções por mês.
-- **O preço da troca:** a URL da loja mudou, de `main.<id>.amplifyapp.com` para `<id>.cloudfront.net`.
+- **Custo:** o CloudFront tem **1 TB por mês de tráfego grátis**, para sempre (nível gratuito permanente). No uso da loja, a entrega do site sai de graça.
 
-#### O disjuntor, adaptado ao CloudFront
+#### O disjuntor de custo
+
 
 Mesmo com 1 TB grátis, o disjuntor continua: ele é o que garante que um ataque não vira conta.
 
@@ -217,13 +226,8 @@ Cada etapa fecha com algo funcionando e testado. A lista mostra o que já foi fe
 - [x] Criar o bucket privado e a distribuição do CloudFront
 - [x] Encaminhar `/api/*` para o API Gateway, sem cache
 - [x] Publicar o site pelo CDK e abrir a loja pela URL pública
-
-Na conta do desafio, que bloqueou o CloudFront até 27/11/2026 (veja as [decisões de arquitetura](#decisões-de-arquitetura)):
-
-- [x] Trocar a hospedagem para o Amplify Hosting, com `/api/*` encaminhado para a API
-- [x] Criar o disjuntor de custo: alarme de tráfego → SNS → Lambda que tira o site do ar
-- [x] Abrir a loja pela URL do Amplify
-- [x] Voltar para o CloudFront quando ele foi liberado, com a CloudFront Function de índice de pasta e o disjuntor adaptado
+- [x] Completar endereços de pasta com uma CloudFront Function
+- [x] Criar o disjuntor de custo: alarme de tráfego → SNS → Lambda que desliga a distribuição
 
 ### Etapa 4 · Custos, proteção e cache
 
@@ -314,14 +318,10 @@ aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN
 ### Busca semântica (com aprovação do supervisor)
 
 - [x] Buscar produtos pelo significado, e não só pelas palavras, com embeddings da OpenAI
+- [x] Proteger a chave (SSM Parameter Store) e os créditos (cache, throttling e limite diário)
+- [x] Calibrar a sensibilidade com buscas reais na loja
 
-A busca comum procura palavras ("pijama" acha "pijama"). A semântica procura significado: "algo fresquinho pro verão" acha a camisola de alcinha. Cada texto vira um vetor (um ponto num "mapa de significados") e buscar é achar os produtos mais próximos da pergunta, por similaridade de cosseno.
-
-- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Eles são calculados uma vez, e só a pergunta vai para a OpenAI a cada busca.
-- **Rota aberta, como o catálogo:** `GET /api/products/search?q=...`.
-- **A chave da OpenAI** fica no SSM Parameter Store como SecureString, cadastrada à mão pela CLI. Ela nunca passa pelo código, pelo GitHub nem pelo site, e só a Lambda de busca pode lê-la.
-- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
-- **No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar Enter, ou sozinha quando o filtro por nome não acha nada.
+Detalhes e resultados em [✨ Destaque: busca semântica](#-destaque-busca-semântica).
 
 ### Extras, se houver tempo
 
@@ -337,10 +337,12 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 
 ```
 site/       front headless: HTML, CSS e TypeScript (compilado com tsc)
-backend/    código das Lambdas: catalogo, checkout, pedidos-processa,
-            pedidos-consulta e disjuntor
+backend/    código das Lambdas: catalogo, busca, checkout, pedidos-processa,
+            pedidos-consulta, mensagens-gera, mensagens-consulta, carrinho
+            e disjuntor
 infra/      AWS CDK em TypeScript, com testes (jest):
-              PijamoonStack   back-end: API, catálogo, checkout, pedidos e Cognito
+              PijamoonStack   back-end: API, catálogo, busca, checkout, pedidos,
+                              mensagens, carrinho, Cognito e alarmes
               PijamoonSite    hospedagem no CloudFront, com o disjuntor de custo
               PijamoonCustos  alerta de custo no AWS Budgets
               PijamoonCiCd    role do GitHub Actions via OIDC

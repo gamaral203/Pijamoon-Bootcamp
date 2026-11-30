@@ -555,6 +555,8 @@ body {
 }
 
 #status {
+  /* a busca inteligente rola até aqui: a folga evita ficar atrás do cabeçalho fixo */
+  scroll-margin-top: 90px;
   min-height: 1.2em;
   font-size: 0.85rem;
   /* mesmo ajuste de contraste do .confianca-texto p acima */

@@ -37,14 +37,14 @@ const backend = new PijamoonStack(app, 'PijamoonStack', {
   description: 'Pijamoon: back-end serverless orientado a eventos (Desafio 1)',
 });
 
-// Hospedagem do site com o Amplify (a conta do desafio bloqueia o CloudFront),
+// Hospedagem do site com CloudFront + S3 privado (OAC),
 // com o disjuntor que tira o site do ar se o tráfego disparar.
 new SiteStack(app, 'PijamoonSite', {
   env,
   api: backend.api,
   idClienteCognito: backend.idClienteCognito,
   emailAlertas,
-  description: 'Pijamoon: hospedagem do site no Amplify, com disjuntor de tráfego',
+  description: 'Pijamoon: hospedagem do site no CloudFront + S3, com disjuntor de tráfego',
 });
 
 // Alerta de custo. Sem o e-mail, a stack simplesmente não é criada.
