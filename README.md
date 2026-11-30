@@ -168,6 +168,10 @@ CloudWatch: o CloudFront entregou mais de 100 MB no último minuto?
 - **Quanto custa:** cerca de US$ 0,10 por mês, o preço do alarme. O SNS e a Lambda só cobram se dispararem.
 - **O que fica no ar:** só o site sai. A API direta, o alerta do Budgets e o resto do back-end continuam.
 
+**Testado na conta (30/11/2026):** com o alarme forçado para `ALARM`, a Lambda desligou a distribuição em 13 s (o site passou a responder `403`), e em cerca de 3 min o endereço parou de responder em todas as filiais. Com o comando abaixo, o site voltou a responder `200` em 2,5 min.
+
+**Cache e invalidação, na prática:** um arquivo de teste respondeu `X-Cache: Miss` na 1ª leitura e `Hit` na 2ª. Trocado no S3 sem invalidar, o CloudFront continuou entregando a versão antiga. Com `aws cloudfront create-invalidation --paths "/arquivo"`, a invalidação terminou em 20 s, e a leitura seguinte trouxe a versão nova (`Miss`, depois `Hit`). No deploy, essa invalidação é automática: o `BucketDeployment` invalida `/*` depois de copiar o site. Cada `/*` conta como um caminho, e os primeiros 1.000 caminhos por mês são grátis.
+
 Para religar o site depois de entender o que aconteceu:
 
 ```bash
