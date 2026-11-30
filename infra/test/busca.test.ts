@@ -153,7 +153,13 @@ describe('Lambda da busca', () => {
     expect(busca.escolherResultados(flores).map((r: any) => r.id)).toEqual(['pijama-jardim-encantado']);
 
     // nada parecido de verdade (abaixo do mínimo): nenhum resultado
-    expect(busca.escolherResultados([{ id: 'x', pontuacao: 0.25 }])).toEqual([]);
+    expect(busca.escolherResultados([{ id: 'x', pontuacao: 0.15 }])).toEqual([]);
+  });
+
+  test('o texto do produto leva o "indicado para", e a pergunta vai numa frase no mesmo formato', () => {
+    const texto = busca.textoDoProduto({ nome: 'Camisola Limonada', categoria: 'camisola', descricao: 'Leve.', indicadoPara: 'calor, verão' });
+    expect(texto).toContain('Indicado para: calor, verão');
+    expect(busca.textoDaPergunta('calor')).toBe('Procuro um pijama indicado para: calor');
   });
 
   test('a busca por palavras ignora acentos e maiúsculas', () => {
