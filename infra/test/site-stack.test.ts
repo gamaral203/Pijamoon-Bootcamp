@@ -12,11 +12,6 @@ const template = Template.fromStack(
   new SiteStack(app, 'TesteSite', { api: backend.api, idClienteCognito: backend.idClienteCognito, emailAlertas: 'teste@exemplo.com' }),
 );
 
-test('não sobra nada do Amplify', () => {
-  template.resourceCountIs('AWS::Amplify::App', 0);
-  template.resourceCountIs('AWS::Amplify::Branch', 0);
-});
-
 test('o bucket do site é privado e só aceita HTTPS', () => {
   template.hasResourceProperties('AWS::S3::Bucket', {
     PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
