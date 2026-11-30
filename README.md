@@ -2,7 +2,7 @@
 
 Loja de pijamas headless publicada na AWS com back-end serverless orientado a eventos e toda a infraestrutura definida como código com AWS CDK.
 
-**🌐 Loja no ar:** https://main.d2g6m9ahoibnw1.amplifyapp.com
+**🌐 Loja no ar:** https://dd63n35ax2yh8.cloudfront.net
 
 > ✅ **Etapas obrigatórias concluídas.** O andamento está no [Roadmap](#roadmap), e as instruções para implantar e remover estão em [Como implantar](#como-implantar).
 
@@ -167,6 +167,10 @@ CloudWatch: o CloudFront entregou mais de 100 MB no último minuto?
 - **Por que 100 MB por minuto:** são cerca de 80 downloads completos do site (1,2 MB) por minuto, algo que gente navegando não alcança.
 - **Quanto custa:** cerca de US$ 0,10 por mês, o preço do alarme. O SNS e a Lambda só cobram se dispararem.
 - **O que fica no ar:** só o site sai. A API direta, o alerta do Budgets e o resto do back-end continuam.
+
+**Testado na conta (30/11/2026):** com o alarme forçado para `ALARM`, a Lambda desligou a distribuição em 13 s (o site passou a responder `403`), e em cerca de 3 min o endereço parou de responder em todas as filiais. Com o comando abaixo, o site voltou a responder `200` em 2,5 min.
+
+**Cache e invalidação, na prática:** um arquivo de teste respondeu `X-Cache: Miss` na 1ª leitura e `Hit` na 2ª. Trocado no S3 sem invalidar, o CloudFront continuou entregando a versão antiga. Com `aws cloudfront create-invalidation --paths "/arquivo"`, a invalidação terminou em 20 s, e a leitura seguinte trouxe a versão nova (`Miss`, depois `Hit`). No deploy, essa invalidação é automática: o `BucketDeployment` invalida `/*` depois de copiar o site. Cada `/*` conta como um caminho, e os primeiros 1.000 caminhos por mês são grátis.
 
 Para religar o site depois de entender o que aconteceu:
 
