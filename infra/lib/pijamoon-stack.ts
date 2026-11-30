@@ -17,6 +17,7 @@ import { Autenticacao } from './autenticacao';
 import { Monitoramento } from './monitoramento';
 import { ServicoMensagens } from './servico-mensagens';
 import { ServicoCarrinho } from './servico-carrinho';
+import { ServicoBusca } from './servico-busca';
 
 /** Raiz do repositório, para achar backend/ e os dados a partir de infra/lib/. */
 const RAIZ = path.join(__dirname, '..', '..');
@@ -187,6 +188,9 @@ export class PijamoonStack extends cdk.Stack {
 
     // Extra: mensagem personalizada com o Bedrock, segundo consumidor do evento.
     const mensagens = new ServicoMensagens(this, 'Mensagens', { api, barramento, authorizer });
+
+    // Busca semântica no catálogo, com embeddings da OpenAI.
+    new ServicoBusca(this, 'Busca', { api, tabelaProdutos });
 
     // Extra: carrinho salvo no servidor para o cliente logado.
     const carrinho = new ServicoCarrinho(this, 'Carrinho', { api, authorizer });

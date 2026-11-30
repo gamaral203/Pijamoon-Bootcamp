@@ -1,0 +1,186 @@
+/**
+ * Lambda da busca semântica: GET /api/products/search?q=...
+ *
+ * A busca comum procura PALAVRAS ("pijama" acha "pijama"). A semântica
+ * procura SIGNIFICADO ("algo fresquinho pro verão" acha a camisola de
+ * alcinha), usando embeddings da OpenAI: cada texto vira uma lista de
+ * números (um ponto num "mapa de significados"), e textos parecidos ficam
+ * perto um do outro. Buscar é achar os produtos mais perto da pergunta.
+ *
+ * Sem banco vetorial: com 6 produtos, os vetores cabem na memória da Lambda
+ * e a comparação (similaridade de cosseno) leva microssegundos.
+ *
+ * Cuidados com custo e falha:
+ * - os vetores dos produtos são calculados uma vez e ficam em memória;
+ * - perguntas repetidas ficam em cache (não gastam de novo);
+ * - no máximo LIMITE_DIARIO buscas por dia na OpenAI (contador no DynamoDB);
+ * - sem chave, OpenAI fora do ar ou limite atingido: busca comum por palavras.
+ *   A loja nunca quebra por causa da busca.
+ */
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+
+const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
+const ssm = new SSMClient();
+
+export const MODELO = "text-embedding-3-small";
+export const LIMITE_DIARIO = Number(process.env.LIMITE_DIARIO ?? 500);
+const URL_OPENAI = "https://api.openai.com/v1/embeddings";
+
+/* ------------------------------------------------------------------ */
+/* Estado em memória (sobrevive entre invocações do mesmo ambiente)    */
+/* ------------------------------------------------------------------ */
+let chaveOpenAi; // undefined = ainda não lida; null = não existe (por enquanto)
+let chaveLidaEm = 0;
+let catalogo = { produtos: null, vetores: null, expiraEm: 0 };
+const cachePerguntas = new Map(); // pergunta normalizada → vetor
+
+/** Tira acentos e maiúsculas: "Verão" e "verao" viram a mesma coisa. */
+export const normalizar = (texto) =>
+  String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+/** O texto de cada produto que vira vetor: nome, categoria e descrição. */
+export const textoDoProduto = (p) => `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""}`;
+
+export function cosseno(a, b) {
+  let produto = 0;
+  let normaA = 0;
+  let normaB = 0;
+  for (let i = 0; i < a.length; i++) {
+    produto += a[i] * b[i];
+    normaA += a[i] * a[i];
+    normaB += b[i] * b[i];
+  }
+  return produto / (Math.sqrt(normaA) * Math.sqrt(normaB));
+}
+
+async function lerChave() {
+  // Achou a chave: guarda. Não achou: tenta de novo a cada 5 minutos (ela
+  // pode ser cadastrada depois que esta Lambda já estava ligada).
+  if (chaveOpenAi || (chaveOpenAi === null && Date.now() - chaveLidaEm < 5 * 60_000)) return chaveOpenAi;
+  chaveLidaEm = Date.now();
+  try {
+    const { Parameter } = await ssm.send(
+      new GetParameterCommand({ Name: process.env.PARAMETRO_CHAVE, WithDecryption: true }),
+    );
+    chaveOpenAi = Parameter?.Value || null;
+  } catch (erro) {
+    console.error(`Chave da OpenAI indisponível (${erro.name}): usando a busca por palavras.`);
+    chaveOpenAi = null;
+  }
+  return chaveOpenAi;
+}
+
+async function gerarVetores(chave, textos) {
+  const resposta = await fetch(URL_OPENAI, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${chave}` },
+    body: JSON.stringify({ model: MODELO, input: textos }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!resposta.ok) throw new Error(`OpenAI respondeu ${resposta.status}`);
+  const { data } = await resposta.json();
+  return data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
+}
+
+async function carregarCatalogo() {
+  if (catalogo.produtos && Date.now() < catalogo.expiraEm) return catalogo;
+  const { Items = [] } = await dynamo.send(
+    new QueryCommand({
+      TableName: process.env.TABELA_PRODUTOS,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :catalogo",
+      ExpressionAttributeValues: { ":catalogo": "CATALOG" },
+    }),
+  );
+  catalogo = { produtos: Items, vetores: null, expiraEm: Date.now() + 10 * 60_000 };
+  return catalogo;
+}
+
+/** Reserva uma busca no limite do dia (contador atômico, como o do Bedrock). */
+async function reservarBuscaDoDia() {
+  const dia = new Date().toISOString().slice(0, 10);
+  try {
+    await dynamo.send(
+      new UpdateCommand({
+        TableName: process.env.TABELA_BUSCA,
+        Key: { PK: `CONTADOR#${dia}`, SK: "OPENAI" },
+        // "total" é palavra reservada do DynamoDB: entra pelo apelido #total
+        UpdateExpression: "ADD #total :um SET expiraEm = :expira",
+        ConditionExpression: "attribute_not_exists(#total) OR #total < :limite",
+        ExpressionAttributeNames: { "#total": "total" },
+        ExpressionAttributeValues: { ":um": 1, ":limite": LIMITE_DIARIO, ":expira": Math.floor(Date.now() / 1000) + 3 * 86400 },
+      }),
+    );
+    return true;
+  } catch (erro) {
+    if (erro?.name === "ConditionalCheckFailedException") return false;
+    throw erro;
+  }
+}
+
+/** Busca comum: cada palavra da pergunta precisa aparecer no produto. */
+export function buscarPorPalavras(produtos, pergunta) {
+  const palavras = normalizar(pergunta).split(/\s+/).filter((p) => p.length >= 3);
+  return produtos
+    .map((p) => {
+      const texto = normalizar(textoDoProduto(p));
+      const acertos = palavras.filter((palavra) => texto.includes(palavra)).length;
+      return { id: p.id, pontuacao: palavras.length ? acertos / palavras.length : 0 };
+    })
+    .filter((r) => r.pontuacao > 0)
+    .sort((a, b) => b.pontuacao - a.pontuacao);
+}
+
+/**
+ * Fica com os produtos realmente parecidos: acima de um mínimo e perto do
+ * melhor resultado (senão, toda busca devolveria os 6 produtos).
+ */
+export function escolherResultados(pontuados) {
+  const ordenados = [...pontuados].sort((a, b) => b.pontuacao - a.pontuacao);
+  const melhor = ordenados[0]?.pontuacao ?? 0;
+  return ordenados.filter((r) => r.pontuacao >= 0.2 && r.pontuacao >= melhor - 0.08).slice(0, 6);
+}
+
+async function buscarPorSignificado(chave, produtos, pergunta) {
+  if (!catalogo.vetores) catalogo.vetores = await gerarVetores(chave, produtos.map(textoDoProduto));
+
+  const chaveCache = normalizar(pergunta);
+  let vetor = cachePerguntas.get(chaveCache);
+  if (!vetor) {
+    if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
+    [vetor] = await gerarVetores(chave, [pergunta]);
+    if (cachePerguntas.size >= 200) cachePerguntas.delete(cachePerguntas.keys().next().value);
+    cachePerguntas.set(chaveCache, vetor);
+  }
+
+  const pontuados = produtos.map((p, i) => ({ id: p.id, pontuacao: Math.round(cosseno(vetor, catalogo.vetores[i]) * 1000) / 1000 }));
+  return escolherResultados(pontuados);
+}
+
+const resposta = (statusCode, corpo) => ({
+  statusCode,
+  headers: { "content-type": "application/json", "cache-control": "public, max-age=300" },
+  body: JSON.stringify(corpo),
+});
+
+export const handler = async (evento) => {
+  const pergunta = String(evento.queryStringParameters?.q ?? "").trim();
+  if (pergunta.length < 2 || pergunta.length > 100) {
+    return resposta(400, { erro: "A busca precisa ter de 2 a 100 caracteres." });
+  }
+
+  const { produtos } = await carregarCatalogo();
+  const chave = await lerChave();
+
+  if (chave) {
+    try {
+      const resultados = await buscarPorSignificado(chave, produtos, pergunta);
+      if (resultados) return resposta(200, { modo: "semantica", resultados });
+    } catch (erro) {
+      console.error(`Busca semântica falhou (${erro.message}): usando a busca por palavras.`);
+    }
+  }
+  return resposta(200, { modo: "palavras", resultados: buscarPorPalavras(produtos, pergunta) });
+};
