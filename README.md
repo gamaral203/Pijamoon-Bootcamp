@@ -2,7 +2,7 @@
 
 Loja de pijamas headless publicada na AWS com back-end serverless orientado a eventos e toda a infraestrutura definida como código com AWS CDK.
 
-**🌐 Loja no ar:** https://main.d2g6m9ahoibnw1.amplifyapp.com
+**🌐 Loja no ar:** https://dd63n35ax2yh8.cloudfront.net
 
 > ✅ **Etapas obrigatórias concluídas.** O andamento está no [Roadmap](#roadmap), e as instruções para implantar e remover estão em [Como implantar](#como-implantar).
 
