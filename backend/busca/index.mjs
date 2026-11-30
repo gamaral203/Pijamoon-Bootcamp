@@ -50,11 +50,36 @@ export const textoDoProduto = (p) =>
   `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""} Indicado para: ${p.indicadoPara ?? ""}.`;
 
 /**
- * A pergunta vai dentro de uma frase no mesmo formato do texto dos produtos.
- * Uma palavra solta ("calor") vira um vetor fraco; "Procuro um pijama
- * indicado para: calor" fica comparável com o "Indicado para: ..." deles.
+ * Busca HÍBRIDA: a nota de cada produto é a similaridade semântica (o
+ * significado) mais um bônus pelas palavras da pergunta que aparecem no texto
+ * dele. Com uma palavra só ("calor"), as notas semânticas ficam muito
+ * próximas entre si; aí o bônus decide ("calor" está no "indicado para" dos
+ * pijamas de verão, e não no de inverno). Em frases sem palavra em comum
+ * ("presente pra minha namorada"), quem resolve é a parte semântica.
  */
-export const textoDaPergunta = (pergunta) => `Procuro um pijama indicado para: ${pergunta}`;
+export const BONUS_POR_PALAVRAS = 0.1;
+
+/** Palavras que não ajudam a separar um produto do outro. */
+const PALAVRAS_VAZIAS = new Set(["algo", "para", "pra", "pro", "com", "uma", "que", "quero", "minha", "meu", "dos", "das", "pijama", "pijamas"]);
+
+/** As palavras que contam na pergunta: sem acento, com 3+ letras e sem as vazias. */
+export const palavrasDaPergunta = (pergunta) =>
+  normalizar(pergunta).split(/[^a-z0-9]+/).filter((p) => p.length >= 3 && !PALAVRAS_VAZIAS.has(p));
+
+/**
+ * Fração das palavras da pergunta que aparecem no produto. Compara o começo
+ * da palavra (até 5 letras), então "fresquinho" casa com "fresquinha" e
+ * "flores" com "flores".
+ */
+export function fracaoDePalavras(produto, palavras) {
+  if (palavras.length === 0) return 0;
+  const termos = normalizar(textoDoProduto(produto)).split(/[^a-z0-9]+/);
+  const acertos = palavras.filter((palavra) => {
+    const raiz = palavra.slice(0, 5);
+    return termos.some((termo) => termo.startsWith(raiz));
+  }).length;
+  return acertos / palavras.length;
+}
 
 export function cosseno(a, b) {
   let produto = 0;
@@ -133,15 +158,11 @@ async function reservarBuscaDoDia() {
   }
 }
 
-/** Busca comum: cada palavra da pergunta precisa aparecer no produto. */
+/** Busca comum (sem a OpenAI): só as palavras da pergunta que aparecem no produto. */
 export function buscarPorPalavras(produtos, pergunta) {
-  const palavras = normalizar(pergunta).split(/\s+/).filter((p) => p.length >= 3);
+  const palavras = palavrasDaPergunta(pergunta);
   return produtos
-    .map((p) => {
-      const texto = normalizar(textoDoProduto(p));
-      const acertos = palavras.filter((palavra) => texto.includes(palavra)).length;
-      return { id: p.id, pontuacao: palavras.length ? acertos / palavras.length : 0 };
-    })
+    .map((p) => ({ id: p.id, pontuacao: fracaoDePalavras(p, palavras) }))
     .filter((r) => r.pontuacao > 0)
     .sort((a, b) => b.pontuacao - a.pontuacao);
 }
@@ -170,12 +191,17 @@ async function buscarPorSignificado(chave, produtos, pergunta) {
   let vetor = cachePerguntas.get(chaveCache);
   if (!vetor) {
     if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
-    [vetor] = await gerarVetores(chave, [textoDaPergunta(pergunta)]);
+    [vetor] = await gerarVetores(chave, [pergunta]);
     if (cachePerguntas.size >= 200) cachePerguntas.delete(cachePerguntas.keys().next().value);
     cachePerguntas.set(chaveCache, vetor);
   }
 
-  const pontuados = produtos.map((p, i) => ({ id: p.id, pontuacao: Math.round(cosseno(vetor, catalogo.vetores[i]) * 1000) / 1000 }));
+  // nota híbrida: significado (cosseno) + bônus pelas palavras que aparecem no produto
+  const palavras = palavrasDaPergunta(pergunta);
+  const pontuados = produtos.map((p, i) => {
+    const nota = cosseno(vetor, catalogo.vetores[i]) + BONUS_POR_PALAVRAS * fracaoDePalavras(p, palavras);
+    return { id: p.id, pontuacao: Math.round(nota * 1000) / 1000 };
+  });
   return escolherResultados(pontuados);
 }
 
