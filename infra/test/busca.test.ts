@@ -135,6 +135,27 @@ describe('Lambda da busca', () => {
     expect((await pedir(q as any)).statusCode).toBe(400);
   });
 
+  test('o corte usa as pontuações reais da loja: "pijama para o frio" traz só o de calça', () => {
+    // pontuações medidas na loja de verdade (text-embedding-3-small)
+    const frio = [
+      { id: 'pijama-jardim-encantado', pontuacao: 0.647 },
+      { id: 'pijama-poa-dos-sonhos', pontuacao: 0.569 },
+      { id: 'camisola-limonada', pontuacao: 0.41 },
+    ];
+    expect(busca.escolherResultados(frio).map((r: any) => r.id)).toEqual(['pijama-jardim-encantado']);
+
+    const flores = [
+      { id: 'pijama-jardim-encantado', pontuacao: 0.376 },
+      { id: 'pijama-poa-dos-sonhos', pontuacao: 0.334 },
+      { id: 'pijama-laco-de-lua', pontuacao: 0.322 },
+      { id: 'camisola-limonada', pontuacao: 0.311 },
+    ];
+    expect(busca.escolherResultados(flores).map((r: any) => r.id)).toEqual(['pijama-jardim-encantado']);
+
+    // nada parecido de verdade (abaixo do mínimo): nenhum resultado
+    expect(busca.escolherResultados([{ id: 'x', pontuacao: 0.25 }])).toEqual([]);
+  });
+
   test('a busca por palavras ignora acentos e maiúsculas', () => {
     expect(busca.buscarPorPalavras(PRODUTOS, 'INVERNO quentinho')[0].id).toBe('pijama-estrelas');
     expect(busca.normalizar('Verão')).toBe('verao');

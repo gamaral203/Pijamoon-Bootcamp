@@ -136,11 +136,17 @@ export function buscarPorPalavras(produtos, pergunta) {
 /**
  * Fica com os produtos realmente parecidos: acima de um mínimo e perto do
  * melhor resultado (senão, toda busca devolveria os 6 produtos).
+ *
+ * Os números vieram de buscas reais na loja: com folga de 0,08, "pijama para
+ * o frio" trazia também um pijama de short, e "estampa de flores", 5 dos 6
+ * produtos. Com 0,04, cada busca traz só o que faz sentido.
  */
+export const CORTE = { minimo: 0.3, folgaDoMelhor: 0.04 };
+
 export function escolherResultados(pontuados) {
   const ordenados = [...pontuados].sort((a, b) => b.pontuacao - a.pontuacao);
   const melhor = ordenados[0]?.pontuacao ?? 0;
-  return ordenados.filter((r) => r.pontuacao >= 0.2 && r.pontuacao >= melhor - 0.08).slice(0, 6);
+  return ordenados.filter((r) => r.pontuacao >= CORTE.minimo && r.pontuacao >= melhor - CORTE.folgaDoMelhor).slice(0, 6);
 }
 
 async function buscarPorSignificado(chave, produtos, pergunta) {
