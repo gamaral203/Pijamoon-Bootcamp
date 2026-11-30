@@ -156,10 +156,38 @@ describe('Lambda da busca', () => {
     expect(busca.escolherResultados([{ id: 'x', pontuacao: 0.15 }])).toEqual([]);
   });
 
-  test('o texto do produto leva o "indicado para", e a pergunta vai numa frase no mesmo formato', () => {
+  test('o texto do produto leva o "indicado para"', () => {
     const texto = busca.textoDoProduto({ nome: 'Camisola Limonada', categoria: 'camisola', descricao: 'Leve.', indicadoPara: 'calor, verão' });
     expect(texto).toContain('Indicado para: calor, verão');
-    expect(busca.textoDaPergunta('calor')).toBe('Procuro um pijama indicado para: calor');
+  });
+
+  describe('busca híbrida com o catálogo de verdade (infra/dados/produtos.json)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const catalogo = require('../dados/produtos.json');
+    // Com uma palavra só, as notas semânticas reais ficavam a ~0,02 umas das
+    // outras. Aqui a parte semântica é igual para todos (empate), para provar
+    // que só o bônus de palavras já põe os produtos certos na frente.
+    const vencedores = (pergunta: string) => {
+      const palavras = busca.palavrasDaPergunta(pergunta);
+      const pontuados = catalogo.map((p: any) => ({ id: p.id, pontuacao: 0.3 + busca.BONUS_POR_PALAVRAS * busca.fracaoDePalavras(p, palavras) }));
+      return busca.escolherResultados(pontuados).map((r: any) => r.id).sort();
+    };
+
+    test.each([
+      ['calor', ['camisola-limonada', 'pijama-canela-aconchego', 'pijama-estrelas-xadrez', 'pijama-poa-dos-sonhos']],
+      ['frio', ['pijama-jardim-encantado']],
+      ['inverno', ['pijama-jardim-encantado']],
+      ['flores', ['pijama-jardim-encantado']],
+      ['algo fresquinho pro verão', ['camisola-limonada']],
+      ['quero dormir de calça', ['pijama-jardim-encantado']],
+      ['algo clássico e elegante', ['pijama-laco-de-lua']],
+    ])('"%s" → %j', (pergunta, esperados) => {
+      expect(vencedores(pergunta)).toEqual(esperados);
+    });
+
+    test('palavras vazias e "pijama" não contam (aparecem em todos os produtos)', () => {
+      expect(busca.palavrasDaPergunta('Quero um pijama para o calor')).toEqual(['calor']);
+    });
   });
 
   test('a busca por palavras ignora acentos e maiúsculas', () => {
