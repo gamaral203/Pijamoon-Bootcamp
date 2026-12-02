@@ -370,10 +370,18 @@
     }
   }
 
-  campoBusca.addEventListener("input", () => {
-    ultimaPergunta = ""; // texto novo: a busca inteligente pode rodar de novo
+  /** O texto da busca mudou: refaz o filtro (e a busca inteligente pode rodar de novo). */
+  function quandoTextoMudar(): void {
+    ultimaPergunta = "";
     aplicarFiltros();
-  });
+  }
+
+  // "input": digitar ou apagar pelo teclado.
+  // "search": o "x" de limpar dentro do campo (e o Esc). O <input type="search">
+  // esvazia o campo e dispara só este evento; sem ouvir ele, o campo ficava
+  // vazio e a vitrine continuava mostrando o resultado da busca anterior.
+  campoBusca.addEventListener("input", quandoTextoMudar);
+  campoBusca.addEventListener("search", quandoTextoMudar);
 
   // Enter = busca inteligente na hora, mesmo que o filtro por nome tenha achado algo.
   campoBusca.addEventListener("keydown", (evento: KeyboardEvent) => {
