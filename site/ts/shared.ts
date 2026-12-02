@@ -247,10 +247,21 @@ function atualizarHeaderConta(raiz: string = ""): void {
     badgeCarrinho.textContent = String(total);
     // esconde a bolinha do badge quando o carrinho está vazio, em vez de mostrar "0"
     badgeCarrinho.hidden = total === 0;
+    // o número subiu (alguém acabou de pôr algo na sacola): a bolinha "pula"
+    if (ultimoTotalCarrinho >= 0 && total > ultimoTotalCarrinho) {
+      badgeCarrinho.classList.remove("pulou");
+      void badgeCarrinho.offsetWidth; // reinicia a animação
+      badgeCarrinho.classList.add("pulou");
+    }
+    ultimoTotalCarrinho = total;
   }
 
   atualizarBotaoTema();
+  ligarCabecalho(raiz);
 }
+
+/** Último número mostrado na sacola (-1 = ainda não mostrou nenhum). */
+let ultimoTotalCarrinho = -1;
 
 /**
  * Mostra (ou esconde) o ícone "Meus pedidos" no cabeçalho, ao lado do nome.
@@ -339,4 +350,191 @@ function atualizarBotaoTema(): void {
   botaoTema.title = escuro ? "Modo claro" : "Modo escuro";
   botaoTema.setAttribute("aria-label", botaoTema.title);
   botaoTema.onclick = alternarTema;
+}
+
+/* ============================================================
+ * Cabeçalho: menus "Coleção" e "Categorias" e o menu do celular
+ * ============================================================
+ * O cabeçalho é o mesmo HTML nas 7 páginas. Os dois menus suspensos são
+ * botões que abrem um painel (aria-expanded diz se está aberto). No
+ * celular, a navegação inteira vira uma gaveta que sai da esquerda.
+ *
+ * Os painéis são preenchidos com o catálogo. A home já tem o catálogo e
+ * preenche na hora (ver ts/app.ts); nas outras páginas, ele só é buscado
+ * quando a pessoa abre um dos menus, para não gastar uma chamada à API
+ * à toa.
+ * ============================================================ */
+
+/** true depois que os menus do cabeçalho receberam a lista de produtos. */
+let menusDoCabecalhoPreenchidos = false;
+let cabecalhoLigado = false;
+
+/** Link para a página de um produto, a partir da raiz do site. */
+function linkDoProduto(produto: Produto, raiz: string = ""): string {
+  return `${raiz}produto/index.html?id=${encodeURIComponent(produto.id)}`;
+}
+
+/** Categorias presentes no catálogo, sem repetir, em ordem alfabética. */
+function categoriasDoCatalogo(produtos: Produto[]): string[] {
+  return [...new Set(produtos.map((p) => p.categoria))].sort();
+}
+
+/** Menu "Coleção": uma linha por produto, com foto, nome e preço. */
+function preencherMenuColecao(produtos: Produto[], raiz: string = ""): void {
+  const lista = document.getElementById("colecaoLista");
+  if (!lista) return;
+  lista.innerHTML = produtos
+    .map(
+      (p) => `
+      <li>
+        <a class="colecao-link" href="${linkDoProduto(p, raiz)}">
+          <img src="${raiz}${p.imagem}" alt="" width="44" height="58" loading="lazy" decoding="async">
+          <span class="colecao-nome">${p.nome}</span>
+          <span class="colecao-preco">${formatarPreco(p.preco)}</span>
+        </a>
+      </li>`,
+    )
+    .join("");
+  menusDoCabecalhoPreenchidos = true;
+}
+
+/** Menu "Categorias" fora da home: cada categoria é um link para a vitrine já filtrada. */
+function preencherMenuCategoriasComLinks(produtos: Produto[], raiz: string): void {
+  const lista = document.getElementById("categoriasLista");
+  if (!lista) return;
+  lista.innerHTML = ["todas", ...categoriasDoCatalogo(produtos)]
+    .map((c) => {
+      const href = c === "todas" ? `${raiz}index.html#vitrine` : `${raiz}index.html?categoria=${encodeURIComponent(c)}#vitrine`;
+      return `<li><a class="categoria-link" href="${href}">${c === "todas" ? "Todas" : capitalizar(c)}</a></li>`;
+    })
+    .join("");
+}
+
+/** Busca o catálogo e preenche os dois menus (só fora da home, e só uma vez). */
+async function preencherMenusSobDemanda(raiz: string): Promise<void> {
+  if (menusDoCabecalhoPreenchidos) return;
+  menusDoCabecalhoPreenchidos = true; // evita duas buscas se abrir os dois menus rápido
+  try {
+    const produtos = await carregarProdutos();
+    preencherMenuColecao(produtos, raiz);
+    preencherMenuCategoriasComLinks(produtos, raiz);
+  } catch {
+    menusDoCabecalhoPreenchidos = false; // deixa tentar de novo na próxima abertura
+    for (const id of ["colecaoLista", "categoriasLista"]) {
+      const lista = document.getElementById(id);
+      if (lista) lista.innerHTML = `<li class="nav-painel-aviso">Não deu para carregar agora.</li>`;
+    }
+  }
+}
+
+/** Fecha os menus suspensos abertos (menos o "exceto", se informado). */
+function fecharMenusSuspensos(exceto?: HTMLElement): void {
+  document.querySelectorAll<HTMLButtonElement>(".nav-gatilho[aria-expanded='true']").forEach((gatilho) => {
+    if (gatilho === exceto) return;
+    gatilho.setAttribute("aria-expanded", "false");
+    document.getElementById(gatilho.getAttribute("aria-controls") ?? "")?.classList.remove("aberto");
+  });
+}
+
+/** Partes da página que ficam "inertes" (sem foco nem clique) com a gaveta aberta. */
+const FORA_DA_GAVETA = "main, footer, .cabecalho-busca, .cabecalho-acoes, .logo, #botaoMenu, .pular-conteudo";
+
+function abrirMenuCelular(): void {
+  document.body.classList.add("menu-aberto");
+  document.getElementById("botaoMenu")?.setAttribute("aria-expanded", "true");
+  const fundo = document.getElementById("menuFundo");
+  if (fundo) fundo.hidden = false;
+  document.querySelectorAll<HTMLElement>(FORA_DA_GAVETA).forEach((el) => (el.inert = true));
+  document.getElementById("botaoFecharMenu")?.focus();
+}
+
+function fecharMenuCelular(devolverFoco: boolean): void {
+  if (!document.body.classList.contains("menu-aberto")) return;
+  document.body.classList.remove("menu-aberto");
+  const botaoMenu = document.getElementById("botaoMenu");
+  botaoMenu?.setAttribute("aria-expanded", "false");
+  const fundo = document.getElementById("menuFundo");
+  if (fundo) fundo.hidden = true;
+  document.querySelectorAll<HTMLElement>(FORA_DA_GAVETA).forEach((el) => (el.inert = false));
+  if (devolverFoco) botaoMenu?.focus();
+}
+
+/** Liga os menus do cabeçalho. Roda uma vez por página (chamada por atualizarHeaderConta). */
+function ligarCabecalho(raiz: string): void {
+  if (cabecalhoLigado || !document.querySelector(".cabecalho")) return;
+  cabecalhoLigado = true;
+
+  document.querySelectorAll<HTMLButtonElement>(".nav-gatilho").forEach((gatilho) => {
+    gatilho.addEventListener("click", () => {
+      const painel = document.getElementById(gatilho.getAttribute("aria-controls") ?? "");
+      if (!painel) return;
+      const abrir = gatilho.getAttribute("aria-expanded") !== "true";
+      fecharMenusSuspensos(gatilho);
+      gatilho.setAttribute("aria-expanded", String(abrir));
+      painel.classList.toggle("aberto", abrir);
+      if (abrir) preencherMenusSobDemanda(raiz);
+    });
+  });
+
+  // clicar fora fecha o menu; clicar num link de dentro também (ele leva a outro lugar)
+  document.addEventListener("click", (evento) => {
+    const alvo = evento.target as Element;
+    if (!alvo.closest(".nav-item") || alvo.closest(".nav-painel a")) fecharMenusSuspensos();
+  });
+
+  // Esc fecha primeiro o menu suspenso, depois a gaveta do celular
+  document.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Escape") return;
+    const aberto = document.querySelector<HTMLButtonElement>(".nav-gatilho[aria-expanded='true']");
+    if (aberto) {
+      fecharMenusSuspensos();
+      aberto.focus();
+    } else {
+      fecharMenuCelular(true);
+    }
+  });
+
+  document.getElementById("botaoMenu")?.addEventListener("click", abrirMenuCelular);
+  document.getElementById("botaoFecharMenu")?.addEventListener("click", () => fecharMenuCelular(true));
+  document.getElementById("menuFundo")?.addEventListener("click", () => fecharMenuCelular(false));
+  document.getElementById("menuPrincipal")?.addEventListener("click", (evento) => {
+    if ((evento.target as Element).closest("a, .categoria-link")) fecharMenuCelular(false);
+  });
+  // a tela cresceu até o layout de computador com a gaveta aberta: fecha
+  window.matchMedia("(min-width: 1024px)").addEventListener("change", (m) => {
+    if (m.matches) fecharMenuCelular(false);
+  });
+
+  // sombra discreta no cabeçalho quando a página rola
+  const cabecalho = document.querySelector(".cabecalho") as HTMLElement;
+  const marcarRolagem = () => cabecalho.classList.toggle("rolou", window.scrollY > 8);
+  window.addEventListener("scroll", marcarRolagem, { passive: true });
+  marcarRolagem();
+}
+
+/* ============================================================
+ * Aviso flutuante ("Adicionado à sacola")
+ * ============================================================ */
+
+let avisoTimer: number | undefined;
+
+/** Mostra um aviso curto no rodapé da tela, com um link opcional. Some sozinho. */
+function mostrarAviso(mensagem: string, acao?: { texto: string; href: string }): void {
+  let aviso = document.getElementById("avisoFlutuante");
+  if (!aviso) {
+    aviso = document.createElement("div");
+    aviso.id = "avisoFlutuante";
+    aviso.className = "aviso-flutuante";
+    aviso.setAttribute("role", "status");
+    document.body.appendChild(aviso);
+  }
+  aviso.innerHTML = `
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+    <span>${mensagem}</span>
+    ${acao ? `<a href="${acao.href}">${acao.texto}</a>` : ""}`;
+  aviso.classList.remove("visivel");
+  void aviso.offsetWidth;
+  aviso.classList.add("visivel");
+  window.clearTimeout(avisoTimer);
+  avisoTimer = window.setTimeout(() => aviso!.classList.remove("visivel"), 4000);
 }

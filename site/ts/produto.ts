@@ -146,11 +146,13 @@
   botaoAdicionar.addEventListener("click", () => {
     if (!guardarProdutoAtualNoCarrinho()) return;
 
-    // feedback rápido no próprio botão ("Adicionado ✓" por 1.2s) em vez de
-    // navegar pra algum lugar — o cliente continua na mesma página
+    // confirma no próprio botão ("Adicionado ✓" por 1.2s, travado para não
+    // somar duas vezes num clique duplo) e num aviso com o atalho para a
+    // sacola — o cliente continua na mesma página
     const textoOriginal = botaoAdicionar.textContent;
     botaoAdicionar.textContent = "Adicionado ✓";
     botaoAdicionar.disabled = true;
+    mostrarAviso(`${produtoAtual!.nome} foi para a sacola.`, { texto: "Ver sacola", href: `${RAIZ}carrinho/index.html` });
     window.setTimeout(() => {
       botaoAdicionar.textContent = textoOriginal;
       botaoAdicionar.disabled = false;
@@ -158,8 +160,14 @@
   });
 
   botaoComprarAgora.addEventListener("click", () => {
-    if (!guardarProdutoAtualNoCarrinho()) return;
+    if (botaoComprarAgora.disabled || !guardarProdutoAtualNoCarrinho()) return;
+    botaoComprarAgora.disabled = true; // clique duplo não põe o produto duas vezes
     window.location.href = `${RAIZ}carrinho/index.html`;
+  });
+
+  // voltou pelo botão "voltar" do navegador (página restaurada do cache): destrava
+  window.addEventListener("pageshow", () => {
+    botaoComprarAgora.disabled = false;
   });
 
   /* ============================================================

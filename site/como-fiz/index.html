@@ -3,13 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#FCF6EE">
   <title>Como fiz — Pijamoon</title>
   <meta name="description" content="Bastidores da loja Pijamoon: a arquitetura serverless na AWS e como o projeto começou.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d=%27M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z%27 fill=%27%23FFE29A%27 stroke=%27%23E9B949%27 stroke-width=%271.5%27/%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500..700;1,9..144,500..700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- o logo continua em Playfair: baixa só as letras de "Pijamoon" -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&text=Pijamoon&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="../css/style.css">
 
@@ -29,10 +32,26 @@
     só pra isso, ela chama a função direto num scriptzinho aqui embaixo
     (ver perto de </body>).
   -->
-  <header class="site-header">
-    <div class="site-header-top">
-      <a href="../index.html" class="logo" aria-label="Pijamoon — página inicial">
-        <svg class="logo-svg" viewBox="0 0 236 56" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+  <a class="pular-conteudo" href="#conteudo">Pular para o conteúdo</a>
+
+  <!--
+    Cabeçalho: o MESMO em todas as páginas (o site não usa framework, então
+    cada HTML tem a sua cópia). Quem liga os menus é ts/shared.ts
+    (ligarCabecalho), chamado por atualizarHeaderConta.
+      - Coleção: um link por produto, preenchido com o catálogo.
+      - Categorias: na home filtra a vitrine; nas outras páginas leva até ela.
+      - Busca: na home busca na hora (ts/app.ts); nas outras, o formulário
+        leva para a home com ?q=... e a busca roda lá.
+    No celular (< 1024px), a navegação vira uma gaveta aberta pelo botão ☰.
+  -->
+  <header class="cabecalho">
+    <div class="cabecalho-barra">
+      <button type="button" class="icone-header cabecalho-menu-btn" id="botaoMenu" aria-controls="menuPrincipal" aria-expanded="false" aria-label="Abrir menu">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg>
+      </button>
+
+      <a href="../index.html" class="logo" aria-label="Pijamoon, página inicial">
+        <svg class="logo-svg" viewBox="0 0 236 56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <!-- lua com rostinho dormindo + brilho: a marca da identidade visual -->
           <path d="M42 28 A19 19 0 1 1 22 8 A15 15 0 0 0 42 28 Z" fill="#FFE29A" stroke="#E9B949" stroke-width="1.5" stroke-linejoin="round"/>
           <circle cx="9.5" cy="33.5" r="1.7" fill="#F7B2A6" opacity="0.7"/>
@@ -43,22 +62,68 @@
           <text x="62" y="38" font-family="'Playfair Display', Georgia, serif" font-weight="700" font-size="29" fill="#0D2B5B">Pijamoon</text>
         </svg>
       </a>
-      <div class="header-centro"></div>
 
-      <div class="header-direita">
+      <nav class="cabecalho-nav" id="menuPrincipal" aria-label="Principal">
+        <div class="nav-topo">
+          <span class="nav-topo-titulo">Menu</span>
+          <button type="button" class="icone-header" id="botaoFecharMenu" aria-label="Fechar menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <ul class="nav-lista">
+          <li class="nav-item">
+            <button type="button" class="nav-gatilho" aria-expanded="false" aria-controls="menuColecao">
+              Coleção <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-painel nav-painel-colecao" id="menuColecao">
+              <ul class="colecao-lista" id="colecaoLista">
+                <li class="nav-painel-aviso">Carregando a coleção…</li>
+              </ul>
+              <a class="nav-painel-rodape" href="../index.html#vitrine">Ver toda a coleção <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            </div>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-gatilho" aria-expanded="false" aria-controls="categoriasMenu">
+              Categorias <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="nav-painel" id="categoriasMenu">
+              <ul class="categorias-lista" id="categoriasLista">
+                <li class="nav-painel-aviso">Carregando…</li>
+              </ul>
+            </div>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link" href="../como-fiz/index.html" aria-current="page">Como fiz</a>
+          </li>
+        </ul>
+      </nav>
+
+      <form class="cabecalho-busca" role="search" action="../index.html" method="get">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="busca" name="q" placeholder="Busque do seu jeito: algo fofo, leve, confortável…" aria-label="Buscar pijamas (Enter faz a busca inteligente)" maxlength="100" autocomplete="off">
+      </form>
+
+      <div class="cabecalho-acoes">
+        <!-- ícone/tooltip trocam sozinhos (ver ts/shared.ts: atualizarBotaoTema) -->
         <button type="button" class="icone-header" id="botaoTema" title="Modo escuro" aria-label="Modo escuro">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
-          </svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
         </button>
-        <nav>
-          <a href="../index.html">Voltar pra loja</a>
-        </nav>
+        <!-- entrar → login, ou virar "sair" quando há sessão (ts/shared.ts) -->
+        <button type="button" class="icone-header" id="botaoConta" title="Entrar" aria-label="Entrar">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+        </button>
+        <span class="conta-nome" id="contaNome" hidden></span>
+        <!-- o número some com a sacola vazia; vem da soma das quantidades salvas -->
+        <a href="../carrinho/index.html" class="icone-header" aria-label="Sacola de compras">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <span class="badge-carrinho" id="badgeCarrinho" hidden>0</span>
+        </a>
       </div>
     </div>
   </header>
+  <div class="menu-fundo" id="menuFundo" hidden></div>
 
-  <main class="loja">
+  <main id="conteudo" class="loja">
     <!-- classe "hero" (não "hero-carrossel"!) — é o hero simples de texto,
          usado só em páginas secundárias; ver a nota no topo de css/style.css
          sobre a diferença entre as duas classes -->
@@ -124,8 +189,20 @@
     </section>
   </main>
 
-  <footer>
-    <p>&copy; 2026 Pijamoon — Desafio Bootcamp AI/R</p>
+  <footer class="rodape">
+    <div class="rodape-interno">
+      <a href="../index.html" class="rodape-marca" aria-label="Pijamoon, página inicial">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" fill="#FFCF70"/></svg>
+        Pijamoon
+      </a>
+      <p class="rodape-frase">Pijamas para noites aconchegantes, sob a luz da lua.</p>
+      <nav class="rodape-links" aria-label="Rodapé">
+        <a href="../index.html#vitrine">Coleção</a>
+        <a href="../como-fiz/index.html">Como fiz</a>
+        <a href="../pedidos/index.html">Meus pedidos</a>
+      </nav>
+      <p class="rodape-copy">&copy; 2026 Pijamoon — Desafio Bootcamp AI/R</p>
+    </div>
   </footer>
 
   <script src="../js/shared.js" defer></script>
@@ -134,7 +211,8 @@
        chamada fica dentro de uma função, resolvida só quando o evento
        disparar (depois do shared.js, que é deferred, já ter rodado) */
     document.addEventListener("DOMContentLoaded", function () {
-      atualizarBotaoTema();
+      // liga o cabeçalho (menus, conta, sacola e tema)
+      atualizarHeaderConta("../");
     });
   </script>
 </body>
