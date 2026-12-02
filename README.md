@@ -8,7 +8,7 @@ Loja de pijamas headless publicada na AWS com back-end serverless orientado a ev
 
 ## Visão geral
 
-- **Front headless:** site estático em HTML, CSS e TypeScript, que só conversa com o back-end por API.
+- **Front headless:** site estático em HTML, CSS e TypeScript, que só conversa com o back-end por API. Ganhou um [redesign](#redesign-do-front) com identidade própria, responsivo e acessível.
 - **Catálogo síncrono:** o navegador pede os produtos e recebe a resposta na hora.
 - **Checkout assíncrono:** o checkout publica um evento e responde na hora com `202 Accepted`. O pedido é criado depois, por outro serviço, a partir de uma fila.
 - **Busca semântica:** a busca entende o que o cliente quer dizer, e não só as palavras que ele digitou ([veja a demonstração](#-destaque-busca-semântica)).
@@ -292,6 +292,46 @@ aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN
 - [x] Calibrar a sensibilidade com buscas reais na loja
 
 Detalhes e resultados em [✨ Destaque: busca semântica](#-destaque-busca-semântica).
+
+### Redesign do front
+
+- [x] Nova identidade visual nas 7 páginas, a partir de uma proposta de design aprovada
+- [x] Experiência de compra: navegação, estados de carregamento e erro, retorno ao adicionar à sacola
+- [x] Acessibilidade e desempenho medidos com Lighthouse, antes e depois
+
+**Decisão:** Gabriel Amaral, autor do projeto. Com o back-end pronto, o site ainda parecia um projeto de curso, e é a primeira coisa que quem visita a loja vê. A decisão foi elevar o front ao nível de um e-commerce profissional, **sem mexer no que já funcionava**.
+
+**Regras do redesign:**
+- **Só o front muda.** API, Lambdas, CDK, banco, Cognito e pipeline ficaram iguais: o site chama as mesmas rotas, do mesmo jeito.
+- **Os produtos são os do catálogo.** As fotos e os dados continuam vindo da API; nada de produto ou foto inventada para "ficar bonito".
+- **Mesma arquitetura do site:** HTML, CSS e TypeScript, sem framework nem biblioteca nova. O cabeçalho igual nas 7 páginas é aplicado por um script, para nenhuma cópia ficar diferente.
+- **Testado sem tocar em dados reais:** no teste local, o servidor só repassava leituras para a loja no ar; qualquer gravação era bloqueada.
+
+| Antes | Depois |
+| --- | --- |
+| <img src="docs/redesign-antes.png" width="420" alt="Loja antes do redesign: foto grande com o título por cima e cabeçalho azul-claro"> | <img src="docs/redesign-depois.png" width="420" alt="Loja depois do redesign: fundo creme, título serifado com estrelas e a foto do produto com a borda curva, como a lua"> |
+
+<details>
+<summary><b>O que mudou</b></summary>
+
+- **Identidade:** creme, azul-marinho e dourado, títulos em Fraunces, e a lua e as estrelas como elementos da marca. Modo escuro ajustado à paleta nova.
+- **Cabeçalho:** menus "Coleção" (os 6 produtos) e "Categorias", e a busca inteligente em qualquer página (fora da home, ela leva para a vitrine com `?q=`). No celular, a navegação vira uma gaveta (☰).
+- **Home:** carrossel automático com as fotos do catálogo, faixa de benefícios e vitrine com filtros por categoria.
+- **Estados da tela:** "fantasmas" enquanto carrega, "Tentar de novo" no erro e "Ver todos" quando a busca não acha nada.
+- **Compra:** aviso "foi para a sacola" com atalho, número da sacola animado e botões travados contra clique duplo.
+- **Acessibilidade:** "Pular para o conteúdo", foco visível no teclado, Esc fecha menus, alvos de toque de pelo menos 24 px e animações desligadas para quem pede menos movimento no sistema.
+- **Responsivo:** pensado primeiro para o celular e conferido de 320 a 1920 px, sem rolagem lateral.
+
+</details>
+
+**Resultado (Lighthouse, celular, nas mesmas condições):**
+
+| Página | Antes | Depois |
+| --- | --- | --- |
+| Home | Desempenho 84 · Acessibilidade 96 | Desempenho 85 · Acessibilidade **100** |
+| Produto | Desempenho 89 · Acessibilidade 96 · CLS 0,142 | Desempenho **92** · Acessibilidade **100** · CLS **0,015** |
+
+O CLS mede quanto a página "pula" enquanto carrega. Ele caiu porque a página agora reserva o espaço das partes que o JavaScript preenche. Além disso, a home começa a buscar o catálogo junto com o CSS (`preload`), sem esperar o JavaScript.
 
 ### Extras, se houver tempo
 
