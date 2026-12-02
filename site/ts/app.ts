@@ -14,37 +14,49 @@
   // --- Referências aos elementos do HTML que este script manipula ---
   const containerProdutos = document.getElementById("produtos") as HTMLDivElement;
   const campoBusca = document.getElementById("busca") as HTMLInputElement;
+  const formBusca = campoBusca.form as HTMLFormElement;
   const statusBusca = document.getElementById("status") as HTMLParagraphElement;
+  const vitrine = document.getElementById("vitrine") as HTMLElement;
 
+  const hero = document.getElementById("hero") as HTMLElement;
   const heroSlides = document.getElementById("heroSlides") as HTMLDivElement;
-  const heroDots = document.getElementById("heroDots") as HTMLDivElement;
-  const heroBtnAnterior = document.getElementById("heroBtnAnterior") as HTMLButtonElement;
-  const heroBtnProxima = document.getElementById("heroBtnProxima") as HTMLButtonElement;
+  const heroLegenda = document.getElementById("heroLegenda") as HTMLAnchorElement;
+  const heroLegendaNome = document.getElementById("heroLegendaNome") as HTMLSpanElement;
 
-  const categoriasDropdown = document.getElementById("categoriasDropdown") as HTMLDivElement;
-  const categoriasTrigger = document.getElementById("categoriasTrigger") as HTMLButtonElement;
-  const categoriasMenu = document.getElementById("categoriasMenu") as HTMLDivElement;
+  const categoriasLista = document.getElementById("categoriasLista") as HTMLUListElement;
+  const filtrosCategoria = document.getElementById("filtrosCategoria") as HTMLDivElement;
 
   // catalogo guarda os produtos depois do fetch; categoriaAtual é o filtro ativo no momento
   let catalogo: Produto[] = [];
   let categoriaAtual = "todas";
 
+  const reduzirMovimento = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const comportamentoRolagem = (): ScrollBehavior => (reduzirMovimento.matches ? "auto" : "smooth");
+
+  /* ============================================================
+   * Hero: carrossel com as fotos da coleção
+   * ============================================================
+   * As fotos são as mesmas "imagem" de cada produto do catálogo (nada de
+   * foto extra). O carrossel troca sozinho a cada 6 s. Só fica parado se a
+   * pessoa pediu para reduzir movimento no sistema (acessibilidade).
+   */
+
+  let heroProdutos: Produto[] = [];
   let heroIndice = 0;
   let heroTimer: number | undefined;
 
-  /* ============================================================
-   * Hero: carrossel de fotos da coleção
-   * ============================================================ */
-
-  /** Mostra o slide de índice "indice" (com wraparound: -1 vira o último, N vira o 0). */
   function irParaSlideHero(indice: number): void {
     const slides = heroSlides.querySelectorAll<HTMLImageElement>(".hero-slide");
-    const dots = heroDots.querySelectorAll<HTMLSpanElement>(".dot");
     if (slides.length === 0) return;
 
     heroIndice = (indice + slides.length) % slides.length;
     slides.forEach((slide, i) => slide.classList.toggle("ativo", i === heroIndice));
-    dots.forEach((dot, i) => dot.classList.toggle("ativo", i === heroIndice));
+
+    // a legenda em cima da foto diz qual pijama é, e leva até ele
+    const produto = heroProdutos[heroIndice];
+    heroLegenda.href = linkDoProduto(produto);
+    heroLegendaNome.textContent = produto.nome;
+    heroLegenda.hidden = false;
   }
 
   function pararAutoplayHero(): void {
@@ -54,156 +66,119 @@
     }
   }
 
-  /** Liga o autoplay (troca de slide a cada 5s) — a menos que o usuário tenha
-   *  pedido pro sistema operacional reduzir movimento (acessibilidade). */
   function iniciarAutoplayHero(): void {
     pararAutoplayHero();
-    const prefereReduzirMovimento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefereReduzirMovimento) return;
-    heroTimer = window.setInterval(() => irParaSlideHero(heroIndice + 1), 5000);
+    if (reduzirMovimento.matches || heroProdutos.length < 2) return;
+    heroTimer = window.setInterval(() => irParaSlideHero(heroIndice + 1), 6000);
   }
 
-  /** Troca de slide manualmente (seta anterior/próxima) e reinicia o timer do autoplay. */
-  function mudarSlideHero(delta: number): void {
-    irParaSlideHero(heroIndice + delta);
-    iniciarAutoplayHero();
-  }
-
-  /**
-   * Gera os slides do hero a partir do próprio catálogo — usa a mesma foto
-   * "imagem" de cada produto, sem duplicar caminho nenhum. Cada foto ganha
-   * seu ponto de corte vertical (object-position) via o campo focoHero do
-   * catálogo, porque as fotos são em retrato e o hero é bem mais largo
-   * que alto — sem isso, a foto ficaria cortada mostrando só o rosto ou só
-   * os pés, dependendo da pose.
-   */
   function renderizarHero(produtos: Produto[]): void {
     if (produtos.length === 0) return;
+    heroProdutos = produtos;
 
     heroSlides.innerHTML = produtos
       .map((produto, i) => {
         const foco = produto.focoHero ?? 45;
-        return `<img src="${produto.imagem}" alt="" class="hero-slide${i === 0 ? " ativo" : ""}" style="object-position: center ${foco}%" loading="${i === 0 ? "eager" : "lazy"}">`;
+        const prioridade = i === 0 ? `loading="eager" fetchpriority="high"` : `loading="lazy"`;
+        return `<img src="${produto.imagem}" alt="" class="hero-slide${i === 0 ? " ativo" : ""}" style="object-position: center ${foco}%" ${prioridade} decoding="async">`;
       })
       .join("");
 
-    heroDots.innerHTML = produtos
-      .map((_, i) => `<span class="dot${i === 0 ? " ativo" : ""}"></span>`)
-      .join("");
+    // o fundo "carregando" some quando a primeira foto chega
+    const primeira = heroSlides.querySelector("img");
+    const marcarCarregada = () => hero.classList.add("carregado");
+    if (primeira?.complete) marcarCarregada();
+    else primeira?.addEventListener("load", marcarCarregada, { once: true });
 
-    heroIndice = 0;
+    irParaSlideHero(0);
     iniciarAutoplayHero();
   }
 
-  heroBtnAnterior.addEventListener("click", () => mudarSlideHero(-1));
-  heroBtnProxima.addEventListener("click", () => mudarSlideHero(1));
-
-  // clique numa bolinha do carrossel pula direto pra aquele slide
-  heroDots.addEventListener("click", (evento: MouseEvent) => {
-    const alvo = evento.target as HTMLElement;
-    if (!alvo.classList.contains("dot")) return;
-
-    const dots = Array.from(heroDots.querySelectorAll<HTMLSpanElement>(".dot"));
-    const indice = dots.indexOf(alvo as HTMLSpanElement);
-    if (indice >= 0) {
-      irParaSlideHero(indice);
-      iniciarAutoplayHero();
-    }
-  });
+  reduzirMovimento.addEventListener("change", iniciarAutoplayHero);
 
   /* ============================================================
-   * Dropdown de categorias (cabeçalho)
-   * ============================================================ */
-
-  function fecharDropdownCategorias(): void {
-    categoriasMenu.classList.remove("aberto");
-    categoriasTrigger.setAttribute("aria-expanded", "false");
-  }
-
-  /** Marca a categoria clicada como ativa, fecha o menu e refiltra a grade. */
-  function selecionarCategoria(categoria: string): void {
-    categoriaAtual = categoria;
-    const botoes = categoriasMenu.querySelectorAll<HTMLButtonElement>(".categoria-link");
-    botoes.forEach((botao) => botao.classList.toggle("ativo", botao.dataset.categoria === categoria));
-    fecharDropdownCategorias();
-    aplicarFiltros();
-  }
-
-  /**
-   * Monta os botões de categoria dinamicamente a partir do que existe no
-   * catálogo (Set remove duplicatas) — se um produto novo com categoria nova
-   * for adicionado no banco, o botão dela aparece sozinho, sem
-   * precisar editar HTML nenhum. É o mesmo princípio de "catálogo separado
-   * do front" aplicado aqui: o menu de categorias reflete os dados, não o
-   * contrário.
+   * Categorias: menu do cabeçalho + "chips" em cima da vitrine
+   * ============================================================
+   * Os dois mostram a mesma escolha. As categorias saem do próprio
+   * catálogo (uma categoria nova no banco aparece sozinha aqui).
    */
-  function popularCategorias(produtos: Produto[]): void {
-    const categorias = [...new Set(produtos.map((p) => p.categoria))].sort();
-    for (const categoria of categorias) {
-      const botao = document.createElement("button");
-      botao.type = "button";
-      botao.className = "categoria-link";
-      botao.dataset.categoria = categoria;
-      botao.setAttribute("role", "menuitem");
-      botao.textContent = capitalizar(categoria);
-      categoriasMenu.appendChild(botao);
-    }
 
-    categoriasMenu.querySelectorAll<HTMLButtonElement>(".categoria-link").forEach((botao) => {
-      botao.addEventListener("click", () => selecionarCategoria(botao.dataset.categoria as string));
+  const rotuloCategoria = (c: string) => (c === "todas" ? "Todas" : capitalizar(c));
+
+  function popularCategorias(produtos: Produto[]): void {
+    const categorias = ["todas", ...categoriasDoCatalogo(produtos)];
+    categoriasLista.innerHTML = categorias
+      .map((c) => `<li><button type="button" class="categoria-link" data-categoria="${c}">${rotuloCategoria(c)}</button></li>`)
+      .join("");
+    filtrosCategoria.innerHTML = categorias
+      .map((c) => `<button type="button" class="chip" data-categoria="${c}" aria-pressed="false">${rotuloCategoria(c)}</button>`)
+      .join("");
+    marcarCategoria();
+  }
+
+  function marcarCategoria(): void {
+    categoriasLista.querySelectorAll<HTMLButtonElement>(".categoria-link").forEach((botao) => {
+      const ativo = botao.dataset.categoria === categoriaAtual;
+      botao.classList.toggle("ativo", ativo);
+      if (ativo) botao.setAttribute("aria-current", "true");
+      else botao.removeAttribute("aria-current");
+    });
+    filtrosCategoria.querySelectorAll<HTMLButtonElement>(".chip").forEach((chip) => {
+      const ativo = chip.dataset.categoria === categoriaAtual;
+      chip.classList.toggle("ativo", ativo);
+      chip.setAttribute("aria-pressed", String(ativo));
     });
   }
 
-  categoriasTrigger.addEventListener("click", () => {
-    const aberto = categoriasMenu.classList.toggle("aberto");
-    categoriasTrigger.setAttribute("aria-expanded", String(aberto));
+  function selecionarCategoria(categoria: string, rolarAteVitrine: boolean): void {
+    categoriaAtual = categoria;
+    marcarCategoria();
+    fecharMenusSuspensos();
+    ultimaPergunta = "";
+    aplicarFiltros();
+    if (rolarAteVitrine) vitrine.scrollIntoView({ behavior: comportamentoRolagem(), block: "start" });
+  }
+
+  // menu do cabeçalho: escolhe e desce até a vitrine
+  categoriasLista.addEventListener("click", (evento: MouseEvent) => {
+    const botao = (evento.target as Element).closest<HTMLButtonElement>(".categoria-link");
+    if (botao?.dataset.categoria) selecionarCategoria(botao.dataset.categoria, true);
   });
 
-  // clicar fora do dropdown fecha ele
-  document.addEventListener("click", (evento: MouseEvent) => {
-    if (!categoriasDropdown.contains(evento.target as Node)) {
-      fecharDropdownCategorias();
-    }
+  // chips: já estão na vitrine, só filtram
+  filtrosCategoria.addEventListener("click", (evento: MouseEvent) => {
+    const chip = (evento.target as Element).closest<HTMLButtonElement>(".chip");
+    if (chip?.dataset.categoria) selecionarCategoria(chip.dataset.categoria, false);
   });
 
   /* ============================================================
    * Grade de produtos
    * ============================================================ */
 
-  const iconeAnterior = `
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="15 6 9 12 15 18"></polyline>
-    </svg>
-  `;
-
-  const iconeProxima = `
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="9 6 15 12 9 18"></polyline>
-    </svg>
-  `;
+  const iconeAnterior = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>`;
+  const iconeProxima = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`;
+  const iconeSeta = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`;
+  const iconeLua = `<svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>`;
 
   /**
-   * Monta o <article> de um produto na grade: foto, categoria, nome,
-   * descrição e preço. Se o produto tem foto de costas, também monta as
-   * setinhas e as bolinhas de trocar foto direto no card (sem precisar abrir
-   * a página de detalhes pra ver o produto de outro ângulo).
+   * Monta o card de um produto. O nome é um link que "estica" por cima do
+   * card inteiro (via CSS): clicar em qualquer lugar abre a página do
+   * produto, e ainda funciona abrir em nova aba, usar o teclado e o leitor
+   * de tela. As setinhas de trocar foto ficam por cima desse link.
    */
-  function criarCardProduto(produto: Produto): HTMLElement {
+  function criarCardProduto(produto: Produto, indice: number, animar: boolean): HTMLElement {
     const card = document.createElement("article");
-    card.className = "produto-card";
+    card.className = animar ? "produto-card revelar" : "produto-card";
+    card.style.setProperty("--atraso", `${(indice % 4) * 80}ms`);
 
     const temSegundaFoto = Boolean(produto.imagemCostas);
 
     card.innerHTML = `
       <div class="produto-imagem-wrapper">
-        <img src="${produto.imagem}" alt="${produto.nome}" loading="lazy" class="produto-imagem">
+        <img src="${produto.imagem}" alt="${produto.nome}, foto de frente" loading="lazy" decoding="async" width="600" height="800" class="produto-imagem">
         ${temSegundaFoto ? `
-          <button type="button" class="btn-alternar-foto btn-anterior" aria-label="Foto anterior" title="Foto anterior">
-            ${iconeAnterior}
-          </button>
-          <button type="button" class="btn-alternar-foto btn-proxima" aria-label="Próxima foto" title="Próxima foto">
-            ${iconeProxima}
-          </button>
+          <button type="button" class="btn-alternar-foto btn-anterior" aria-label="Foto anterior de ${produto.nome}">${iconeAnterior}</button>
+          <button type="button" class="btn-alternar-foto btn-proxima" aria-label="Próxima foto de ${produto.nome}">${iconeProxima}</button>
           <div class="produto-fotos-dots" aria-hidden="true">
             <span class="dot ativo"></span>
             <span class="dot"></span>
@@ -212,63 +187,102 @@
       </div>
       <div class="produto-info">
         <span class="produto-categoria">${capitalizar(produto.categoria)}</span>
-        <h2>${produto.nome}</h2>
+        <h3 class="produto-nome"><a class="produto-link" href="${linkDoProduto(produto)}">${produto.nome}</a></h3>
         <p class="produto-descricao">${produto.descricao}</p>
-        <p class="produto-preco">${formatarPreco(produto.preco)}</p>
+        <div class="produto-rodape">
+          <p class="produto-preco">${formatarPreco(produto.preco)}</p>
+          <span class="produto-cta" aria-hidden="true"><span class="produto-cta-texto">Ver detalhes</span>${iconeSeta}</span>
+        </div>
       </div>
     `;
 
     if (temSegundaFoto) {
       const fotos = [produto.imagem, produto.imagemCostas as string];
+      const legendas = ["foto de frente", "foto de costas"];
       const imagemEl = card.querySelector<HTMLImageElement>(".produto-imagem")!;
-      const botaoAnterior = card.querySelector<HTMLButtonElement>(".btn-anterior")!;
-      const botaoProxima = card.querySelector<HTMLButtonElement>(".btn-proxima")!;
       const pontos = card.querySelectorAll<HTMLSpanElement>(".dot");
-      let indice = 0;
+      let indiceFoto = 0;
 
-      function mudarFoto(delta: number): void {
-        indice = (indice + delta + fotos.length) % fotos.length;
-        imagemEl.src = fotos[indice];
-        pontos.forEach((ponto, i) => ponto.classList.toggle("ativo", i === indice));
-      }
+      const mudarFoto = (delta: number) => {
+        indiceFoto = (indiceFoto + delta + fotos.length) % fotos.length;
+        imagemEl.src = fotos[indiceFoto];
+        imagemEl.alt = `${produto.nome}, ${legendas[indiceFoto]}`;
+        pontos.forEach((ponto, i) => ponto.classList.toggle("ativo", i === indiceFoto));
+      };
 
-      // stopPropagation() é essencial aqui: o card inteiro tem um clique que
-      // abre a página do produto (ver mais abaixo) — sem isso, clicar na
-      // setinha de trocar foto também "clicaria" o card e navegaria embora
-      botaoAnterior.addEventListener("click", (evento: MouseEvent) => {
-        evento.stopPropagation();
-        mudarFoto(-1);
-      });
-
-      botaoProxima.addEventListener("click", (evento: MouseEvent) => {
-        evento.stopPropagation();
-        mudarFoto(1);
-      });
+      card.querySelector(".btn-anterior")!.addEventListener("click", () => mudarFoto(-1));
+      card.querySelector(".btn-proxima")!.addEventListener("click", () => mudarFoto(1));
     }
-
-    // clicar em qualquer lugar do card (fora das setinhas) navega pra página de detalhes
-    card.addEventListener("click", () => {
-      window.location.href = `produto/index.html?id=${encodeURIComponent(produto.id)}`;
-    });
 
     return card;
   }
 
-  /** Limpa a grade e desenha um card por produto da lista — ou uma mensagem, se a lista vier vazia. */
-  function renderizarProdutos(lista: Produto[]): void {
+  /** Cards "fantasma" que piscam enquanto os produtos não chegam. */
+  function mostrarEsqueletos(quantidade: number): void {
+    containerProdutos.setAttribute("aria-busy", "true");
+    containerProdutos.innerHTML = Array.from({ length: quantidade }, () => `
+      <div class="card-esqueleto" aria-hidden="true">
+        <div class="esq-imagem"></div>
+        <div class="esq-linha esq-curta"></div>
+        <div class="esq-linha"></div>
+        <div class="esq-linha esq-media"></div>
+      </div>`).join("");
+  }
+
+  /** Nenhum produto: explica o que fazer e oferece voltar para todos. */
+  function mostrarVazio(): void {
+    const comBusca = campoBusca.value.trim().length > 0;
+    containerProdutos.innerHTML = `
+      <div class="vazio">
+        ${iconeLua}
+        <p class="vazio-titulo">Nenhum pijama por aqui</p>
+        <p class="vazio-texto">${comBusca
+          ? "Tente outras palavras ou aperte Enter: a busca inteligente entende o que você quis dizer."
+          : "Nenhum pijama nesta categoria por enquanto."}</p>
+        <button type="button" class="botao botao-secundario" id="botaoVerTodos">Ver todos os pijamas</button>
+      </div>`;
+    statusBusca.textContent = "Nenhum pijama encontrado.";
+
+    document.getElementById("botaoVerTodos")!.addEventListener("click", () => {
+      campoBusca.value = "";
+      selecionarCategoria("todas", false);
+      campoBusca.focus();
+    });
+  }
+
+  /** Limpa a grade e desenha um card por produto, ou o estado "vazio". */
+  function renderizarProdutos(lista: Produto[], animar = false): void {
+    containerProdutos.removeAttribute("aria-busy");
     containerProdutos.innerHTML = "";
 
     if (lista.length === 0) {
-      containerProdutos.innerHTML = `<p class="sem-resultado">Nenhum pijama encontrado.</p>`;
-      statusBusca.textContent = "Nenhum produto encontrado.";
+      mostrarVazio();
       return;
     }
 
-    for (const produto of lista) {
-      containerProdutos.appendChild(criarCardProduto(produto));
-    }
+    lista.forEach((produto, i) => containerProdutos.appendChild(criarCardProduto(produto, i, animar)));
+    statusBusca.textContent = lista.length === 1 ? "1 pijama encontrado." : `${lista.length} pijamas encontrados.`;
+    if (animar) revelarAoRolar();
+  }
 
-    statusBusca.textContent = `${lista.length} produto(s) encontrado(s).`;
+  /** Os cards aparecem suavemente quando entram na tela (só na primeira montagem). */
+  function revelarAoRolar(): void {
+    const cards = containerProdutos.querySelectorAll<HTMLElement>(".revelar");
+    if (!("IntersectionObserver" in window)) {
+      cards.forEach((card) => card.classList.add("visivel"));
+      return;
+    }
+    const observador = new IntersectionObserver((entradas) => {
+      for (const entrada of entradas) {
+        if (!entrada.isIntersecting) continue;
+        const card = entrada.target;
+        card.classList.add("visivel");
+        observador.unobserve(card);
+        // terminou de aparecer: volta a ser um card comum (o hover fica rápido de novo)
+        card.addEventListener("transitionend", () => card.classList.remove("revelar", "visivel"), { once: true });
+      }
+    }, { rootMargin: "0px 0px -40px 0px" });
+    cards.forEach((card) => observador.observe(card));
   }
 
   /* ============================================================
@@ -289,14 +303,19 @@
       return bateCategoria && bateBusca;
     });
 
-    renderizarProdutos(filtrado);
+    if (buscaAgendada) clearTimeout(buscaAgendada);
 
     // O filtro por nome não achou nada? Tenta pelo significado, depois de uma
     // pausa na digitação (debounce): assim não vai uma busca por letra.
-    if (buscaAgendada) clearTimeout(buscaAgendada);
+    // Enquanto isso, a grade mostra os "fantasmas" em vez de "nenhum".
     if (termo.length >= 3 && filtrado.length === 0) {
+      mostrarEsqueletos(3);
+      statusBusca.textContent = "Procurando pelo significado…";
       buscaAgendada = setTimeout(() => buscarPorSignificado(campoBusca.value.trim()), 700);
+      return;
     }
+
+    renderizarProdutos(filtrado);
   }
 
   /* ============================================================
@@ -334,13 +353,15 @@
 
       renderizarProdutos(lista);
       if (lista.length > 0 && modo === "semantica") {
-        statusBusca.textContent = `✨ ${lista.length} produto(s) pela busca inteligente.`;
+        statusBusca.textContent = `✨ ${lista.length === 1 ? "1 pijama" : `${lista.length} pijamas`} pela busca inteligente.`;
       }
       // A busca fica no cabeçalho e a vitrine fica abaixo do carrossel: rola até
       // os resultados, senão quem buscou não vê nada mudar na tela.
-      statusBusca.scrollIntoView({ behavior: "smooth", block: "start" });
+      statusBusca.scrollIntoView({ behavior: comportamentoRolagem(), block: "start" });
     } catch {
       // sem conexão ou limite da API: fica o resultado do filtro por nome
+      if (campoBusca.value.trim() !== pergunta) return;
+      renderizarProdutos(catalogo.filter((p) => p.nome.toLowerCase().includes(pergunta.toLowerCase())));
       statusBusca.textContent = "Não deu para usar a busca inteligente agora.";
     }
   }
@@ -349,25 +370,55 @@
    * Inicialização da página
    * ============================================================ */
 
-  /**
-   * Ponto de entrada: sincroniza o cabeçalho (login/carrinho/tema), busca o
-   * catálogo na API e, se der certo, monta o hero + categorias + grade.
-   * Se a busca falhar (ex: API fora do ar), mostra uma mensagem de erro
-   * em vez de quebrar a página.
-   */
-  async function iniciar(): Promise<void> {
-    atualizarHeaderConta();
+  /** Erro ao carregar o catálogo: mensagem clara e um botão para tentar de novo. */
+  function mostrarErroCatalogo(): void {
+    containerProdutos.removeAttribute("aria-busy");
+    containerProdutos.innerHTML = `
+      <div class="vazio">
+        ${iconeLua}
+        <p class="vazio-titulo">Não deu para carregar os pijamas agora</p>
+        <p class="vazio-texto">Confira sua conexão e tente de novo em instantes.</p>
+        <button type="button" class="botao botao-primario" id="botaoTentarDeNovo">Tentar de novo</button>
+      </div>`;
+    statusBusca.textContent = "Erro ao carregar os produtos.";
+    document.getElementById("botaoTentarDeNovo")!.addEventListener("click", carregarCatalogo);
+  }
+
+  /** Busca o catálogo e monta hero, menus e vitrine. */
+  async function carregarCatalogo(): Promise<void> {
+    mostrarEsqueletos(4);
+    statusBusca.textContent = "Carregando os pijamas…";
 
     try {
       catalogo = await carregarProdutos();
-      renderizarHero(catalogo);
-      popularCategorias(catalogo);
-      renderizarProdutos(catalogo);
     } catch (erro) {
-      containerProdutos.innerHTML = `<p class="erro">Não foi possível carregar os produtos agora.</p>`;
-      statusBusca.textContent = "Erro ao carregar produtos.";
       console.error(erro);
+      mostrarErroCatalogo();
+      return;
     }
+
+    // ?categoria=... vem dos links do menu nas outras páginas
+    const parametros = new URLSearchParams(window.location.search);
+    const categoriaDaUrl = parametros.get("categoria");
+    if (categoriaDaUrl && catalogo.some((p) => p.categoria === categoriaDaUrl)) categoriaAtual = categoriaDaUrl;
+
+    renderizarHero(catalogo);
+    preencherMenuColecao(catalogo);
+    popularCategorias(catalogo);
+
+    // ?q=... vem da busca feita no cabeçalho das outras páginas
+    const perguntaDaUrl = (parametros.get("q") ?? "").trim().slice(0, 100);
+    if (perguntaDaUrl) {
+      campoBusca.value = perguntaDaUrl;
+      aplicarFiltros();
+      if (buscaAgendada) clearTimeout(buscaAgendada);
+      buscarPorSignificado(perguntaDaUrl);
+      return;
+    }
+
+    const filtrado = catalogo.filter((p) => categoriaAtual === "todas" || p.categoria === categoriaAtual);
+    renderizarProdutos(filtrado, true);
+    if (categoriaDaUrl) vitrine.scrollIntoView({ block: "start" });
   }
 
   /** O texto da busca mudou: refaz o filtro (e a busca inteligente pode rodar de novo). */
@@ -384,12 +435,14 @@
   campoBusca.addEventListener("search", quandoTextoMudar);
 
   // Enter = busca inteligente na hora, mesmo que o filtro por nome tenha achado algo.
-  campoBusca.addEventListener("keydown", (evento: KeyboardEvent) => {
-    if (evento.key !== "Enter") return;
+  // Na home o formulário não navega: a busca acontece aqui mesmo.
+  formBusca.addEventListener("submit", (evento: SubmitEvent) => {
     evento.preventDefault();
     if (buscaAgendada) clearTimeout(buscaAgendada);
-    buscarPorSignificado(campoBusca.value.trim());
+    const pergunta = campoBusca.value.trim();
+    if (pergunta) buscarPorSignificado(pergunta);
   });
 
-  iniciar();
+  atualizarHeaderConta();
+  carregarCatalogo();
 })();
