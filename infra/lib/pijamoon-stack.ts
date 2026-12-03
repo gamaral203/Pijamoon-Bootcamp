@@ -79,7 +79,7 @@ export class PijamoonStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    // Dados iniciais: os 6 produtos de infra/dados/produtos.json, gravados
+    // Dados iniciais: os produtos de infra/dados/produtos.json, gravados
     // na tabela durante o deploy com uma chamada BatchWriteItem.
     const produtos: Record<string, unknown>[] = JSON.parse(
       fs.readFileSync(path.join(RAIZ, 'infra', 'dados', 'produtos.json'), 'utf-8'),
