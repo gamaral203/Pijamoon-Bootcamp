@@ -315,7 +315,7 @@ Detalhes e resultados em [✨ Destaque: busca semântica](#-destaque-busca-semâ
 <summary><b>O que mudou</b></summary>
 
 - **Identidade:** creme, azul-marinho e dourado, títulos em Fraunces, e a lua e as estrelas como elementos da marca. Modo escuro ajustado à paleta nova.
-- **Cabeçalho:** menus "Coleção" (os 6 produtos) e "Categorias", e a busca inteligente em qualquer página (fora da home, ela leva para a vitrine com `?q=`). No celular, a navegação vira uma gaveta (☰).
+- **Cabeçalho:** menus "Coleção" (todos os produtos) e "Categorias", e a busca inteligente em qualquer página (fora da home, ela leva para a vitrine com `?q=`). No celular, a navegação vira uma gaveta (☰).
 - **Home:** carrossel automático com as fotos do catálogo, faixa de benefícios e vitrine com filtros por categoria.
 - **Estados da tela:** "fantasmas" enquanto carrega, "Tentar de novo" no erro e "Ver todos" quando a busca não acha nada.
 - **Compra:** aviso "foi para a sacola" com atalho, número da sacola animado e botões travados contra clique duplo.
@@ -376,7 +376,7 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 <details>
 <summary><b>Decisões técnicas</b></summary>
 
-- **Sem banco vetorial:** com 6 produtos, os vetores cabem na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
+- **Sem banco vetorial:** com uma dezena de produtos, os vetores cabem na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
 - **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está no texto do catálogo (`infra/dados/produtos.json`); para melhorar um resultado, melhora-se o texto, como foi feito com o campo "indicado para".
 - **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
 - **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.

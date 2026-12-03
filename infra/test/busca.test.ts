@@ -174,12 +174,13 @@ describe('Lambda da busca', () => {
     };
 
     test.each([
-      ['calor', ['camisola-limonada', 'pijama-canela-aconchego', 'pijama-estrelas-xadrez', 'pijama-poa-dos-sonhos']],
-      ['frio', ['pijama-jardim-encantado']],
-      ['inverno', ['pijama-jardim-encantado']],
-      ['flores', ['pijama-jardim-encantado']],
+      ['calor', ['camisola-limonada', 'pijama-canela-aconchego', 'pijama-estrelas-xadrez', 'pijama-lacinhos-de-coracao', 'pijama-poa-dos-sonhos', 'pijama-ursinho-dorminhoco']],
+      ['ursinho', ['pijama-ursinho-de-inverno', 'pijama-ursinho-dorminhoco']],
+      ['frio', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite', 'pijama-ursinho-de-inverno']],
+      ['inverno', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite', 'pijama-ursinho-de-inverno']],
+      ['flores', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite']],
       ['algo fresquinho pro verão', ['camisola-limonada']],
-      ['quero dormir de calça', ['pijama-jardim-encantado']],
+      ['quero dormir de calça', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite', 'pijama-ursinho-de-inverno']],
       ['algo clássico e elegante', ['pijama-laco-de-lua']],
     ])('"%s" → %j', (pergunta, esperados) => {
       expect(vencedores(pergunta)).toEqual(esperados);

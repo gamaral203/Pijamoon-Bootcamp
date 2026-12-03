@@ -100,5 +100,89 @@
       "G",
       "GG"
     ]
+  },
+  {
+    "id": "pijama-ursinho-dorminhoco",
+    "nome": "Pijama Ursinho Dorminhoco",
+    "categoria": "alcinha",
+    "preco": 89.9,
+    "descricao": "Alcinha e short em xadrez rosê com ursinhos, viés branco e cordão na cintura — fofo e levinho pra dormir abraçada no travesseiro.",
+    "indicadoPara": "calor, verão, noites quentes, estampa de ursinho, look fofo, presente pra quem ama bichinhos",
+    "imagem": "img/produtos/ALCINHA2.2.jpg",
+    "imagemCostas": "img/produtos/ALCINHA2.jpg",
+    "focoHero": 30,
+    "tamanhos": [
+      "P",
+      "M",
+      "G",
+      "GG"
+    ]
+  },
+  {
+    "id": "pijama-lacinhos-de-coracao",
+    "nome": "Pijama Lacinhos de Coração",
+    "categoria": "alcinha",
+    "preco": 89.9,
+    "descricao": "Alcinha e short branquinhos com estampa de lacinhos e corações rosa, com barra de babado — romântico e levinho.",
+    "indicadoPara": "calor, verão, noites quentes, estilo romântico e delicado, laços e corações, presente fofo",
+    "imagem": "img/produtos/ALCINHA4.jpg",
+    "focoHero": 28,
+    "tamanhos": [
+      "P",
+      "M",
+      "G",
+      "GG"
+    ]
+  },
+  {
+    "id": "pijama-ursinho-de-inverno",
+    "nome": "Pijama Ursinho de Inverno",
+    "categoria": "calça",
+    "preco": 119.9,
+    "descricao": "Camisa de botão manga curta e calça comprida em xadrez rosê com ursinhos, com vivo branco nas barras — quentinho e fofo pras noites frias.",
+    "indicadoPara": "frio, inverno, noites frias, dormir quentinha, calça comprida, camisa de botão, estampa de ursinho",
+    "imagem": "img/produtos/DECALCA2.jpg",
+    "imagemCostas": "img/produtos/DECALCA2.2.jpg",
+    "focoHero": 30,
+    "tamanhos": [
+      "P",
+      "M",
+      "G",
+      "GG"
+    ]
+  },
+  {
+    "id": "pijama-margaridas-da-noite",
+    "nome": "Pijama Margaridas da Noite",
+    "categoria": "calça",
+    "preco": 119.9,
+    "descricao": "Camisa de botão e calça comprida azul-marinho com margaridas brancas e botões de flor rosa — um jardim no céu da noite.",
+    "indicadoPara": "frio, inverno, noites frias, dormir quentinha, calça comprida, camisa de botão, estampa de flores, cor escura",
+    "imagem": "img/produtos/DECALCA3.jpg",
+    "imagemCostas": "img/produtos/DECALCA3.2.jpg",
+    "focoHero": 30,
+    "tamanhos": [
+      "P",
+      "M",
+      "G",
+      "GG"
+    ]
+  },
+  {
+    "id": "pijama-nuvem-de-coracao",
+    "nome": "Pijama Nuvem de Coração",
+    "categoria": "camisa",
+    "preco": 109.9,
+    "descricao": "Camisa de botão e short rosa com nuvens azuis e corações, com vivo pink nas barras — sonhar acordada nunca foi tão gostoso.",
+    "indicadoPara": "calor, meia-estação, camisa de botão, estampa de nuvens e corações, presente fofo",
+    "imagem": "img/produtos/AMERICANO2.jpg",
+    "imagemCostas": "img/produtos/AMERICANO2.2.jpg",
+    "focoHero": 30,
+    "tamanhos": [
+      "P",
+      "M",
+      "G",
+      "GG"
+    ]
   }
 ]
