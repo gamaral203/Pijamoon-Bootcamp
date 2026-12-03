@@ -175,8 +175,9 @@
 
     card.innerHTML = `
       <div class="produto-imagem-wrapper">
-        <img src="${produto.imagem}" alt="${produto.nome}, foto de frente" loading="lazy" decoding="async" width="600" height="800" class="produto-imagem">
+        <img src="${produto.imagem}" alt="${produto.nome}, foto principal" loading="lazy" decoding="async" width="600" height="800" class="produto-imagem">
         ${temSegundaFoto ? `
+          <img alt="${produto.nome}, segunda foto" aria-hidden="true" decoding="async" width="600" height="800" class="produto-imagem produto-imagem-2">
           <button type="button" class="btn-alternar-foto btn-anterior" aria-label="Foto anterior de ${produto.nome}">${iconeAnterior}</button>
           <button type="button" class="btn-alternar-foto btn-proxima" aria-label="Próxima foto de ${produto.nome}">${iconeProxima}</button>
           <div class="produto-fotos-dots" aria-hidden="true">
@@ -197,21 +198,35 @@
     `;
 
     if (temSegundaFoto) {
-      const fotos = [produto.imagem, produto.imagemCostas as string];
-      const legendas = ["foto de frente", "foto de costas"];
-      const imagemEl = card.querySelector<HTMLImageElement>(".produto-imagem")!;
+      // As duas fotos ficam empilhadas; a segunda aparece com um fade (CSS)
+      // quando o wrapper ganha a classe "mostrando-2".
+      const wrapper = card.querySelector<HTMLDivElement>(".produto-imagem-wrapper")!;
+      const foto1 = card.querySelector<HTMLImageElement>(".produto-imagem")!;
+      const foto2 = card.querySelector<HTMLImageElement>(".produto-imagem-2")!;
       const pontos = card.querySelectorAll<HTMLSpanElement>(".dot");
-      let indiceFoto = 0;
 
-      const mudarFoto = (delta: number) => {
-        indiceFoto = (indiceFoto + delta + fotos.length) % fotos.length;
-        imagemEl.src = fotos[indiceFoto];
-        imagemEl.alt = `${produto.nome}, ${legendas[indiceFoto]}`;
-        pontos.forEach((ponto, i) => ponto.classList.toggle("ativo", i === indiceFoto));
+      // A segunda foto só é baixada quando alguém mostra interesse no card
+      // (hover ou setinha): a vitrine abre sem pesar o dobro.
+      const carregarSegunda = () => {
+        if (!foto2.getAttribute("src")) foto2.src = produto.imagemCostas as string;
       };
 
-      card.querySelector(".btn-anterior")!.addEventListener("click", () => mudarFoto(-1));
-      card.querySelector(".btn-proxima")!.addEventListener("click", () => mudarFoto(1));
+      const mostrarFoto = (indice: number) => {
+        if (indice === 1) carregarSegunda();
+        wrapper.classList.toggle("mostrando-2", indice === 1);
+        foto1.setAttribute("aria-hidden", String(indice === 1));
+        foto2.setAttribute("aria-hidden", String(indice === 0));
+        pontos.forEach((ponto, i) => ponto.classList.toggle("ativo", i === indice));
+      };
+      const alternar = () => mostrarFoto(wrapper.classList.contains("mostrando-2") ? 0 : 1);
+
+      card.querySelector(".btn-anterior")!.addEventListener("click", alternar);
+      card.querySelector(".btn-proxima")!.addEventListener("click", alternar);
+
+      // Mouse em cima do card: mostra a segunda foto; saiu, volta à principal.
+      // Só para mouse de verdade: no toque, o "hover" emulado atrapalharia.
+      card.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") mostrarFoto(1); });
+      card.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") mostrarFoto(0); });
     }
 
     return card;

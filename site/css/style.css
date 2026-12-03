@@ -1535,7 +1535,23 @@ body.menu-aberto .cabecalho-nav {
   aspect-ratio: 3 / 4;
   object-fit: cover;
   object-position: center 25%;
-  transition: transform 0.6s var(--suave);
+  transition: transform 0.6s var(--suave), opacity 0.45s ease;
+}
+
+/* segunda foto: empilhada sobre a principal, aparece com fade */
+.produto-card .produto-imagem-2 {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+}
+
+.produto-card .produto-imagem-2:not([src]) {
+  visibility: hidden;   /* ainda não baixada: não mostra o texto alternativo */
+}
+
+.produto-imagem-wrapper.mostrando-2 .produto-imagem-2 {
+  opacity: 1;
 }
 
 .produto-info {
