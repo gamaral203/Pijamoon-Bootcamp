@@ -1,0 +1,22 @@
+# Pijamoon: quem entra e quem fica de fora.
+# Decisão: busca liberada, treino de modelos bloqueado. Queremos que buscadores
+# e assistentes de IA encontrem e citem os pijamas (com preço e link certos),
+# mas o catálogo não precisa virar dado de treino de modelo.
+
+# Robôs que só coletam texto para TREINAR modelos de IA: bloqueados.
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Disallow: /
+
+# Todos os outros (Googlebot, Bingbot, OAI-SearchBot, ChatGPT-User,
+# Claude-SearchBot, PerplexityBot...): podem ler a vitrine e os produtos.
+# Páginas pessoais e a API ficam de fora: não há nada útil para busca nelas.
+User-agent: *
+Disallow: /api/
+Disallow: /carrinho/
+Disallow: /checkout/
+Disallow: /pedidos/
+Disallow: /login/
