@@ -221,7 +221,8 @@
     atualizarHeaderConta(RAIZ);
 
     const parametros = new URLSearchParams(window.location.search);
-    const id = parametros.get("id");
+    // página fixa de um produto (ex.: produto/pijama-margaridas-da-noite.html) traz o id no <body>
+    const id = parametros.get("id") ?? document.body.dataset.produto ?? null;
 
     try {
       const produtos = await carregarProdutos();
