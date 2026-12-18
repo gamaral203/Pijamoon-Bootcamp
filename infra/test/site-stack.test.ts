@@ -3,14 +3,18 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { PijamoonStack } from '../lib/pijamoon-stack';
-import { LIMITE_DISJUNTOR_BYTES_POR_MINUTO, SiteStack } from '../lib/site-stack';
+import { hashesDosScriptsInline, LIMITE_DISJUNTOR_BYTES_POR_MINUTO, politicaDeConteudo, SiteStack } from '../lib/site-stack';
 
 // A stack do site recebe a API e o app client do back-end, como no bin/pijamoon.ts.
 const app = new cdk.App();
 const backend = new PijamoonStack(app, 'TesteBackend');
-const template = Template.fromStack(
-  new SiteStack(app, 'TesteSite', { api: backend.api, idClienteCognito: backend.idClienteCognito, emailAlertas: 'teste@exemplo.com' }),
-);
+const propsSite = { api: backend.api, idClienteCognito: backend.idClienteCognito, idUserPool: backend.idUserPool, emailAlertas: 'teste@exemplo.com' };
+// Padrão de hoje: CloudFront bloqueado pela SCP da academia (cloudfrontLiberado: false)
+const stackBloqueada = new SiteStack(app, 'TesteSite', propsSite);
+// Quando liberarem: invalidação, cabeçalhos de segurança e página 404
+const stackLiberada = new SiteStack(app, 'TesteSiteLiberado', { ...propsSite, cloudfrontLiberado: true });
+const template = Template.fromStack(stackBloqueada);
+const liberado = Template.fromStack(stackLiberada);
 
 test('o bucket do site é privado e só aceita HTTPS', () => {
   template.hasResourceProperties('AWS::S3::Bucket', {
@@ -53,11 +57,13 @@ test('serve o site com cache e manda /api/* para a API, sem cache e com todos os
   expect(metodosApi).toEqual(expect.arrayContaining(['GET', 'POST', 'PUT'])); // catálogo, checkout e carrinho
 });
 
-test('publica o site e o js/config.js e limpa o cache do CloudFront', () => {
+test('publica o site e o js/config.js com cache curto (5 min) em cada arquivo', () => {
   const [copia] = Object.values(template.findResources('Custom::CDKBucketDeployment'));
   expect(copia.Properties.SourceObjectKeys).toHaveLength(2); // o site e o config.js
   expect(copia.Properties.DestinationBucketKeyPrefix).toBe('site');
-  expect(copia.Properties.DistributionPaths).toEqual(['/*']);
+  expect(copia.Properties.SystemMetadata['cache-control']).toBe('public, max-age=300');
+  const marcadoresConfig = JSON.stringify(copia.Properties.SourceMarkers);
+  expect(marcadoresConfig).toMatch(/Fn::ImportValue.*UsuariosLoja/); // o id do User Pool vai no config.js
   const marcadores = JSON.stringify(copia.Properties.SourceMarkers);
   expect(marcadores).toContain('AWS::Region');
   expect(marcadores).toMatch(/Fn::ImportValue.*ClienteSite/);
@@ -113,5 +119,85 @@ describe('CloudFront Function: completa endereços de pasta', () => {
     ['/img/produtos/CAMISOLA1.jpg', '/img/produtos/CAMISOLA1.jpg'],
   ])('%s → %s', (entrada, saida) => {
     expect(uriDe(entrada)).toBe(saida);
+  });
+});
+
+describe('CloudFront bloqueado pela SCP (padrão de hoje)', () => {
+  test('o deploy não invalida o cache: a invalidação derrubaria o deploy', () => {
+    const [copia] = Object.values(template.findResources('Custom::CDKBucketDeployment'));
+    expect(copia.Properties.DistributionId).toBeUndefined();
+    expect(copia.Properties.DistributionPaths).toBeUndefined();
+  });
+
+  test('a distribuição fica como está no ar: sem cabeçalhos novos e sem página de erro', () => {
+    template.resourceCountIs('AWS::CloudFront::ResponseHeadersPolicy', 0);
+    const [distribuicao] = Object.values(template.findResources('AWS::CloudFront::Distribution'));
+    expect(distribuicao.Properties.DistributionConfig.CustomErrorResponses).toBeUndefined();
+    expect(distribuicao.Properties.DistributionConfig.DefaultCacheBehavior.ResponseHeadersPolicyId).toBeUndefined();
+  });
+});
+
+describe('CloudFront liberado', () => {
+  test('o deploy volta a invalidar o cache', () => {
+    const [copia] = Object.values(liberado.findResources('Custom::CDKBucketDeployment'));
+    expect(copia.Properties.DistributionPaths).toEqual(['/*']);
+  });
+
+  test('cabeçalhos de segurança no site e na API: HSTS, CSP, nosniff, sem iframe', () => {
+    liberado.hasResourceProperties('AWS::CloudFront::ResponseHeadersPolicy', {
+      ResponseHeadersPolicyConfig: Match.objectLike({
+        SecurityHeadersConfig: Match.objectLike({
+          StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true }),
+          ContentTypeOptions: { Override: true },
+          FrameOptions: { FrameOption: 'DENY', Override: true },
+          ReferrerPolicy: { ReferrerPolicy: 'strict-origin-when-cross-origin', Override: true },
+        }),
+      }),
+    });
+    const [politica] = Object.values(liberado.findResources('AWS::CloudFront::ResponseHeadersPolicy'));
+    const csp = JSON.stringify(politica.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy);
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("script-src 'self' 'sha256-");
+    const [distribuicao] = Object.values(liberado.findResources('AWS::CloudFront::Distribution'));
+    const config = distribuicao.Properties.DistributionConfig;
+    expect(config.DefaultCacheBehavior.ResponseHeadersPolicyId).toBeDefined();
+    expect(config.CacheBehaviors[0].ResponseHeadersPolicyId).toBeDefined();
+  });
+
+  test('endereço inexistente mostra a página 404 da loja (o S3 passa a responder 404, não 403)', () => {
+    liberado.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({
+        CustomErrorResponses: [{ ErrorCode: 404, ResponseCode: 404, ResponsePagePath: '/404.html', ErrorCachingMinTTL: 60 }],
+      }),
+    });
+    const [politicaBucket] = Object.values(liberado.findResources('AWS::S3::BucketPolicy'));
+    const doCloudFront = politicaBucket.Properties.PolicyDocument.Statement.filter((d: any) => d.Principal?.Service === 'cloudfront.amazonaws.com');
+    expect(JSON.stringify(doCloudFront)).toContain('s3:ListBucket');
+    expect(fs.existsSync(path.join(__dirname, '..', '..', 'site', '404.html'))).toBe(true);
+  });
+});
+
+describe('CSP', () => {
+  const hashes = hashesDosScriptsInline(path.join(__dirname, '..', '..', 'site'));
+
+  test('libera por hash só os scripts escritos no HTML, e nenhum "unsafe-inline" em script', () => {
+    expect(hashes.length).toBeGreaterThan(0);
+    const csp = politicaDeConteudo(hashes, 'us-east-1');
+    const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src'))!;
+    expect(scriptSrc).not.toContain('unsafe-inline');
+    for (const h of hashes) expect(scriptSrc).toContain(h);
+  });
+
+  test('o JSON-LD (dado, não código) não entra na lista de scripts', () => {
+    const json = fs.readFileSync(path.join(__dirname, '..', '..', 'site', 'produto', 'pijama-margaridas-da-noite.html'), 'utf-8');
+    const [, jsonLd] = json.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)!;
+    const { createHash } = require('node:crypto'); // eslint-disable-line @typescript-eslint/no-require-imports
+    expect(hashes).not.toContain(`'sha256-${createHash('sha256').update(jsonLd).digest('base64')}'`);
+  });
+
+  test('a página só fala com a própria loja e com o Cognito', () => {
+    const csp = politicaDeConteudo(hashes, 'us-east-1');
+    expect(csp).toContain("connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com");
+    expect(csp.length).toBeLessThan(1783); // limite do CloudFront para a CSP
   });
 });

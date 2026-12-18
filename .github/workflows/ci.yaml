@@ -1,7 +1,7 @@
 # CI: roda em todo pull request para a main.
 #
 # Confere se o código está saudável ANTES do merge: compila o site, roda os
-# testes e gera os templates do CloudFormation (cdk synth). Não acessa a AWS:
+# testes (front e infra) e gera os templates do CloudFormation (cdk synth). Não acessa a AWS:
 # nenhuma credencial, nenhum deploy. Um PR com teste quebrado fica com ❌.
 name: CI
 
@@ -34,6 +34,14 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      # Abre o site num Chromium de verdade (sem AWS: a API é simulada) e
+      # testa vitrine, busca, sacola, login com SRP, 404 e acessibilidade.
+      - name: Rodar os testes do front (Playwright)
+        working-directory: site
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:front
 
       - name: Rodar os testes da infra e das Lambdas
         working-directory: infra

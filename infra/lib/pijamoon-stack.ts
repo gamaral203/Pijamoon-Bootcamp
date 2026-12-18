@@ -51,6 +51,8 @@ export class PijamoonStack extends cdk.Stack {
   public readonly api: apigwv2.HttpApi;
   /** O id do app client do Cognito: o site precisa dele para o login. */
   public readonly idClienteCognito: string;
+  /** O id do User Pool: o login com SRP precisa dele para montar a prova da senha. */
+  public readonly idUserPool: string;
 
   constructor(scope: Construct, id: string, props?: PijamoonStackProps) {
     super(scope, id, props);
@@ -179,8 +181,9 @@ export class PijamoonStack extends cdk.Stack {
     });
 
     // Login com Cognito: o checkout e os pedidos exigem um token válido.
-    const autenticacao = new Autenticacao(this, 'Autenticacao');
+    const autenticacao = new Autenticacao(this, 'Autenticacao', { api });
     this.idClienteCognito = autenticacao.clienteSite.userPoolClientId;
+    this.idUserPool = autenticacao.userPool.userPoolId;
     const authorizer = autenticacao.authorizer;
 
     new ServicoCheckout(this, 'Checkout', { api, barramento, tabelaProdutos, authorizer });
