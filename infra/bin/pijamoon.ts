@@ -43,7 +43,10 @@ new SiteStack(app, 'PijamoonSite', {
   env,
   api: backend.api,
   idClienteCognito: backend.idClienteCognito,
+  idUserPool: backend.idUserPool,
   emailAlertas,
+  // false enquanto a SCP da academia bloquear o CloudFront (ver lib/site-stack.ts)
+  cloudfrontLiberado: String(app.node.tryGetContext("cloudfrontLiberado")) === "true",
   description: 'Pijamoon: hospedagem do site no CloudFront + S3, com disjuntor de tráfego',
 });
 

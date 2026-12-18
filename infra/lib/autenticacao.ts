@@ -1,7 +1,15 @@
 import * as cdk from 'aws-cdk-lib/core';
+import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { Construct } from 'constructs';
+import { funcaoNode } from './funcao';
+
+export interface AutenticacaoProps {
+  /** A API da loja, onde entram as rotas de sessão (/api/sessao). */
+  readonly api: apigwv2.HttpApi;
+}
 
 /**
  * Login da loja com Amazon Cognito.
@@ -11,18 +19,21 @@ import { Construct } from 'constructs';
  * catraca do API Gateway, que confere o crachá antes de deixar a requisição
  * chegar à Lambda.
  *
- *   site ──(e-mail e senha)──▶ Cognito ──(tokens)──▶ site
- *   site ──(Authorization: Bearer <token>)──▶ API Gateway ──(token válido?)──▶ Lambda
+ *   site ──(prova SRP da senha)──▶ Cognito ──(tokens)──▶ site
+ *   site ──(refresh token, uma vez)──▶ /api/sessao ──▶ cookie HttpOnly
+ *   site ──(Authorization: Bearer <ID token>)──▶ API Gateway ──(token válido?)──▶ Lambda
  *
- * A senha vai do navegador direto para o Cognito, por HTTPS: ela nunca
- * passa pela nossa API nem pelas nossas Lambdas.
+ * Login com SRP (Secure Remote Password): o site prova que sabe a senha sem
+ * enviá-la, nem ao Cognito, nem à nossa API. O refresh token (30 dias) fica
+ * num cookie HttpOnly que o JavaScript não lê; o ID token (1 hora) fica só
+ * na memória da página. Ajustes feitos depois do feedback do Desafio 1.
  */
 export class Autenticacao extends Construct {
   public readonly userPool: cognito.UserPool;
   public readonly clienteSite: cognito.UserPoolClient;
   public readonly authorizer: HttpUserPoolAuthorizer;
 
-  constructor(escopo: Construct, id: string) {
+  constructor(escopo: Construct, id: string, props: AutenticacaoProps) {
     super(escopo, id);
 
     this.userPool = new cognito.UserPool(this, 'UsuariosLoja', {
@@ -59,7 +70,12 @@ export class Autenticacao extends Construct {
     // (roda no navegador), então não tem segredo (client secret).
     this.clienteSite = this.userPool.addClient('ClienteSite', {
       authFlows: {
-        userPassword: true, // InitiateAuth com USER_PASSWORD_AUTH, chamado direto pelo site
+        // SRP: a senha não sai do navegador (ajuste do feedback do Desafio 1).
+        // O USER_PASSWORD_AUTH fica ligado só durante a troca: o site no ar
+        // ainda o usa, e o cache do CloudFront pode entregar o auth.js antigo
+        // por até 24 h. Ele sai no passo seguinte, junto com o login novo.
+        userPassword: true,
+        userSrp: true,
       },
       generateSecret: false,
       // Sem a tela pronta do Cognito (OAuth): o login é um formulário do site.
@@ -78,5 +94,18 @@ export class Autenticacao extends Construct {
     this.authorizer = new HttpUserPoolAuthorizer('AutorizadorLoja', this.userPool, {
       userPoolClients: [this.clienteSite],
     });
+
+    // Sessão em cookie HttpOnly (backend/sessao). Sem authorizer: quem prova a
+    // identidade é o cookie. Sem permissão da AWS: as operações do Cognito
+    // usadas (renovar e revogar token) são públicas.
+    const funcaoSessao = funcaoNode(this, 'FuncaoSessao', {
+      pasta: 'sessao',
+      descricao: 'Guarda o login num cookie HttpOnly e renova o ID token (/api/sessao)',
+      memoriaMb: 128,
+      ambiente: { ID_CLIENTE_COGNITO: this.clienteSite.userPoolClientId },
+    });
+    const integracaoSessao = new HttpLambdaIntegration('IntegracaoSessao', funcaoSessao);
+    props.api.addRoutes({ path: '/api/sessao', methods: [apigwv2.HttpMethod.POST, apigwv2.HttpMethod.DELETE], integration: integracaoSessao });
+    props.api.addRoutes({ path: '/api/sessao/renovar', methods: [apigwv2.HttpMethod.POST], integration: integracaoSessao });
   }
 }

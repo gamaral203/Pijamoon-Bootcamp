@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib/core';
@@ -27,16 +28,76 @@ const PREFIXO = 'site';
  */
 export const LIMITE_DISJUNTOR_BYTES_POR_MINUTO = 100 * 1024 * 1024;
 
-/** Arquivos de site/ que não vão para o ar: código-fonte e configuração. */
-const FORA_DO_SITE = ['ts', 'node_modules', 'dist', 'package.json', 'package-lock.json', 'tsconfig.json', '*.map'];
+/** Arquivos de site/ que não vão para o ar: código-fonte, testes e configuração. */
+const FORA_DO_SITE = ['ts', 'testes', 'node_modules', 'dist', 'package.json', 'package-lock.json', 'tsconfig.json', 'playwright.config.*', 'test-results', 'playwright-report', '*.map'];
+
+/**
+ * Por quanto tempo o navegador e o CloudFront podem reaproveitar um arquivo
+ * do site sem buscar de novo. Curto de propósito: assim uma versão nova
+ * aparece em poucos minutos mesmo sem invalidar o cache (ver cloudfrontLiberado).
+ */
+export const CACHE_DOS_ARQUIVOS = cdk.Duration.minutes(5);
+
+/**
+ * Os scripts escritos direto no HTML (<script> sem src), com o hash que a
+ * CSP usa para liberar exatamente eles e nenhum outro. Lidos dos arquivos
+ * que vão para o ar: mudou um script, muda o hash no próximo deploy.
+ */
+export function hashesDosScriptsInline(pasta: string): string[] {
+  const hashes = new Set<string>();
+  const visitar = (dir: string) => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      const caminho = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        if (!['ts', 'testes', 'node_modules', 'js'].includes(item.name)) visitar(caminho);
+      } else if (item.name.endsWith('.html')) {
+        for (const [, codigo] of fs.readFileSync(caminho, 'utf-8').matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+          hashes.add(`'sha256-${createHash('sha256').update(codigo).digest('base64')}'`);
+        }
+      }
+    }
+  };
+  visitar(pasta);
+  return [...hashes].sort();
+}
+
+/**
+ * Content Security Policy: a lista do que a página pode carregar e de onde.
+ * Se um dia entrar um script malicioso (XSS), o navegador recusa rodar o que
+ * não está aqui, e ele também não consegue mandar dados para fora (connect-src).
+ */
+export function politicaDeConteudo(hashes: string[], regiao: string): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' ${hashes.join(' ')}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
+    "img-src 'self' data:",
+    `connect-src 'self' https://cognito-idp.${regiao}.amazonaws.com`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
 
 export interface SiteStackProps extends cdk.StackProps {
   /** A API do back-end (PijamoonStack), para encaminhar /api/*. */
   readonly api: apigwv2.IHttpApi;
   /** O id do app client do Cognito, que vai para o js/config.js do site. */
   readonly idClienteCognito: string;
+  /** O id do User Pool (o login com SRP precisa dele), também no js/config.js. */
+  readonly idUserPool: string;
   /** Opcional: também avisa este e-mail quando o disjuntor desarmar. */
   readonly emailAlertas?: string;
+  /**
+   * A academia bloqueou de novo o CloudFront na conta (SCP, desde 14/12/2026):
+   * nem ler a distribuição é permitido. Com `false`, o deploy não encosta na
+   * distribuição: não invalida o cache e deixa para depois os cabeçalhos de
+   * segurança e a página 404. Com `true` (quando liberarem), tudo entra.
+   * Vem do cdk.json (contexto "cloudfrontLiberado").
+   */
+  readonly cloudfrontLiberado?: boolean;
 }
 
 /**
@@ -52,6 +113,7 @@ export interface SiteStackProps extends cdk.StackProps {
 export class SiteStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: SiteStackProps) {
     super(scope, id, props);
+    const liberado = props.cloudfrontLiberado ?? false;
 
     /* ------------------------------------------------------------------
      * Bucket privado + CloudFront
@@ -76,6 +138,25 @@ export class SiteStack extends cdk.Stack {
       runtime: cloudfront.FunctionRuntime.JS_2_0,
     });
 
+    // Cabeçalhos de segurança em toda resposta (site e API). Só entram com o
+    // CloudFront liberado: é uma mudança na distribuição.
+    const cabecalhosDeSeguranca = liberado
+      ? new cloudfront.ResponseHeadersPolicy(this, 'CabecalhosDeSeguranca', {
+          comment: 'Pijamoon: HSTS, CSP, nosniff, sem iframe e referrer contido',
+          securityHeadersBehavior: {
+            // só HTTPS por 1 ano, inclusive na próxima visita
+            strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), includeSubdomains: true, override: true },
+            contentSecurityPolicy: {
+              contentSecurityPolicy: politicaDeConteudo(hashesDosScriptsInline(path.join(RAIZ, 'site')), this.region),
+              override: true,
+            },
+            contentTypeOptions: { override: true }, // nosniff: o navegador não "adivinha" o tipo do arquivo
+            frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true }, // ninguém abre a loja num iframe
+            referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, override: true },
+          },
+        })
+      : undefined;
+
     const distribuicao = new cloudfront.Distribution(this, 'DistribuicaoSite', {
       comment: 'Pijamoon: site e API',
       defaultRootObject: 'index.html',
@@ -84,11 +165,23 @@ export class SiteStack extends cdk.Stack {
       // a classe só muda o preço do que passar dela.
       priceClass: cloudfront.PriceClass.PRICE_CLASS_ALL,
       defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(bucketSite, { originPath: `/${PREFIXO}` }),
+        origin: origins.S3BucketOrigin.withOriginAccessControl(bucketSite, {
+          originPath: `/${PREFIXO}`,
+          // Com LIST, o S3 responde 404 (e não 403) para arquivo que não
+          // existe, e o CloudFront mostra a página 404 da loja.
+          ...(liberado ? { originAccessLevels: [cloudfront.AccessLevel.READ, cloudfront.AccessLevel.LIST] } : {}),
+        }),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         functionAssociations: [{ function: indiceDePasta, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        responseHeadersPolicy: cabecalhosDeSeguranca,
       },
+      // Endereço que não existe: a página 404 da loja, em vez do XML do S3.
+      // Vale para a distribuição toda; o site só lê o corpo de respostas OK
+      // da API, então um 404 da API (pedido ainda processando) segue igual.
+      errorResponses: liberado
+        ? [{ httpStatus: 404, responseHttpStatus: 404, responsePagePath: '/404.html', ttl: cdk.Duration.minutes(1) }]
+        : undefined,
       additionalBehaviors: {
         // /api/*: vai para o API Gateway, sem cache na borda (o catálogo tem
         // o próprio cache, e pedidos/carrinho precisam vir sempre atualizados).
@@ -100,6 +193,7 @@ export class SiteStack extends cdk.Stack {
           // e corpo, menos o Host: o API Gateway precisa receber o próprio domínio.
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL, // checkout (POST) e carrinho (PUT)
+          responseHeadersPolicy: cabecalhosDeSeguranca,
         },
       },
     });
@@ -117,7 +211,11 @@ export class SiteStack extends cdk.Stack {
     // js/config.js: as configurações que mudam a cada conta e a cada deploy
     // (região e app client do Cognito), geradas na publicação. Nada aqui é
     // segredo: o app client de um site é público por natureza.
-    const conteudoConfig = `window.PIJAMOON_CONFIG = ${JSON.stringify({ regiao: this.region, idClienteCognito: props.idClienteCognito })};\n`;
+    const conteudoConfig = `window.PIJAMOON_CONFIG = ${JSON.stringify({
+      regiao: this.region,
+      idClienteCognito: props.idClienteCognito,
+      idUserPool: props.idUserPool,
+    })};\n`;
 
     new s3deploy.BucketDeployment(this, 'CopiaSite', {
       sources: [
@@ -126,9 +224,12 @@ export class SiteStack extends cdk.Stack {
       ],
       destinationBucket: bucketSite,
       destinationKeyPrefix: PREFIXO,
-      // Depois de copiar, limpa o cache do CloudFront: a versão nova aparece na hora.
-      distribution: distribuicao,
-      distributionPaths: ['/*'],
+      // Cada arquivo diz por quanto tempo pode ficar em cache (5 minutos):
+      // uma versão nova chega aos clientes sozinha, mesmo sem invalidação.
+      cacheControl: [s3deploy.CacheControl.setPublic(), s3deploy.CacheControl.maxAge(CACHE_DOS_ARQUIVOS)],
+      // Com o CloudFront liberado, ainda limpa o cache na hora do deploy.
+      // Bloqueado (SCP da academia), a invalidação derrubaria o deploy.
+      ...(liberado ? { distribution: distribuicao, distributionPaths: ['/*'] } : {}),
       memoryLimit: 512,
     });
 

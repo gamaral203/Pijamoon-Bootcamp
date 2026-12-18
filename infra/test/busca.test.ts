@@ -6,6 +6,9 @@ import { PijamoonStack } from '../lib/pijamoon-stack';
 const enviarDynamo = jest.fn();
 const enviarSsm = jest.fn();
 const contador = { total: 0 };
+// A tabela de busca falsa: guarda vetores e perguntas entre "Lambdas" (sobrevive ao carregarLambda)
+const tabela = new Map<string, any>();
+const chaveDe = (k: any) => `${k.PK}|${k.SK}`;
 
 jest.mock('@aws-sdk/client-dynamodb', () => ({ DynamoDBClient: jest.fn() }), { virtual: true });
 jest.mock(
@@ -14,6 +17,10 @@ jest.mock(
     DynamoDBDocumentClient: { from: () => ({ send: enviarDynamo }) },
     QueryCommand: jest.fn((e) => ({ tipo: 'query', ...e })),
     UpdateCommand: jest.fn((e) => ({ tipo: 'update', ...e })),
+    GetCommand: jest.fn((e) => ({ tipo: 'get', ...e })),
+    PutCommand: jest.fn((e) => ({ tipo: 'put', ...e })),
+    BatchGetCommand: jest.fn((e) => ({ tipo: 'batchGet', ...e })),
+    BatchWriteCommand: jest.fn((e) => ({ tipo: 'batchWrite', ...e })),
   }),
   { virtual: true },
 );
@@ -58,9 +65,20 @@ const corpo = async (q: string) => JSON.parse((await pedir(q)).body);
 
 beforeEach(() => {
   contador.total = 0;
+  tabela.clear();
   enviarSsm.mockReset().mockResolvedValue({ Parameter: { Value: 'sk-teste' } });
   enviarDynamo.mockReset().mockImplementation(async (c: any) => {
     if (c.tipo === 'query') return { Items: PRODUTOS };
+    if (c.tipo === 'get') return { Item: tabela.get(chaveDe(c.Key)) };
+    if (c.tipo === 'put') return tabela.set(chaveDe(c.Item), c.Item), {};
+    if (c.tipo === 'batchGet') {
+      const [[nome, { Keys }]] = Object.entries<any>(c.RequestItems);
+      return { Responses: { [nome]: Keys.map((k: any) => tabela.get(chaveDe(k))).filter(Boolean) } };
+    }
+    if (c.tipo === 'batchWrite') {
+      for (const { PutRequest } of Object.values<any>(c.RequestItems)[0]) tabela.set(chaveDe(PutRequest.Item), PutRequest.Item);
+      return {};
+    }
     // contador diário com a condição do limite (e a palavra reservada por apelido)
     expect(c.UpdateExpression).toContain('#total');
     if (contador.total >= c.ExpressionAttributeValues[':limite']) {
@@ -121,6 +139,40 @@ describe('Lambda da busca', () => {
     const { modo, resultados } = await corpo('inverno');
     expect(modo).toBe('palavras');
     expect(resultados[0].id).toBe('pijama-estrelas');
+  });
+
+  test('vetores e perguntas ficam guardados: uma Lambda nova não volta à OpenAI', async () => {
+    await corpo('algo fresquinho pro verão'); // 1ª Lambda: calcula produtos + pergunta
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+
+    carregarLambda(); // "cold start": memória zerada, mas a tabela continua
+    fetchFalso.mockClear();
+    const { modo, resultados } = await corpo('algo fresquinho pro verão');
+    expect(modo).toBe('semantica');
+    expect(resultados[0].id).toBe('camisola-limonada');
+    expect(fetchFalso).not.toHaveBeenCalled(); // tudo veio do DynamoDB
+    expect(contador.total).toBe(1); // e a pergunta repetida não gastou o limite do dia
+  });
+
+  test('produto com texto alterado é recalculado; os outros não', async () => {
+    await corpo('verão');
+    carregarLambda();
+    fetchFalso.mockClear();
+    PRODUTOS[1].descricao = 'Regata e short canelados, agora em algodão.';
+    try {
+      await corpo('verão');
+      const textos = fetchFalso.mock.calls.flatMap(([, o]: any) => JSON.parse(o.body).input);
+      expect(textos).toHaveLength(1);
+      expect(textos[0]).toContain('Pijama Canela Aconchego');
+    } finally {
+      PRODUTOS[1].descricao = 'Regata e short canelados.';
+    }
+  });
+
+  test('vetor guardado como binário volta igual (Float32)', () => {
+    const v = [0.25, -1, 0.5];
+    expect(busca.binarioParaVetor(busca.vetorParaBinario(v))).toEqual(v);
+    expect(busca.vetorParaBinario(new Array(1536).fill(0.1)).byteLength).toBe(1536 * 4);
   });
 
   test('a chave vai só no cabeçalho para a OpenAI, com o modelo de embeddings', async () => {

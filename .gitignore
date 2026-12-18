@@ -16,3 +16,7 @@ site/dist/
 
 # Caderno de estudo pessoal: fica só na máquina, não vai para o GitHub
 docs/anotacoes.md
+
+# resultados dos testes do front (Playwright)
+site/test-results/
+site/playwright-report/

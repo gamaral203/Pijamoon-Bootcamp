@@ -7,18 +7,33 @@
  * números (um ponto num "mapa de significados"), e textos parecidos ficam
  * perto um do outro. Buscar é achar os produtos mais perto da pergunta.
  *
- * Sem banco vetorial: com 6 produtos, os vetores cabem na memória da Lambda
- * e a comparação (similaridade de cosseno) leva microssegundos.
+ * Sem banco vetorial: com uma dezena de produtos, os vetores cabem na
+ * memória da Lambda e a comparação (similaridade de cosseno) leva
+ * microssegundos.
  *
- * Cuidados com custo e falha:
- * - os vetores dos produtos são calculados uma vez e ficam em memória;
- * - perguntas repetidas ficam em cache (não gastam de novo);
+ * Cuidados com custo, tempo e falha:
+ * - o vetor de cada produto é calculado UMA vez e guardado no DynamoDB
+ *   (chave = produto + hash do texto): só um produto novo ou com texto
+ *   alterado vai à OpenAI. Antes, a primeira busca de cada Lambda (e de novo
+ *   a cada 10 minutos) recalculava o catálogo inteiro e levava ~4,7 s;
+ * - perguntas repetidas também ficam guardadas (memória + DynamoDB, 30 dias):
+ *   não gastam de novo, nem depois que a Lambda reinicia;
+ * - a chave no SSM e o catálogo são lidos em paralelo;
  * - no máximo LIMITE_DIARIO buscas por dia na OpenAI (contador no DynamoDB);
  * - sem chave, OpenAI fora do ar ou limite atingido: busca comum por palavras.
  *   A loja nunca quebra por causa da busca.
  */
+import { createHash } from "node:crypto";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  BatchGetCommand,
+  BatchWriteCommand,
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from "@aws-sdk/lib-dynamodb";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
@@ -35,6 +50,20 @@ let chaveOpenAi; // undefined = ainda não lida; null = não existe (por enquant
 let chaveLidaEm = 0;
 let catalogo = { produtos: null, vetores: null, expiraEm: 0 };
 const cachePerguntas = new Map(); // pergunta normalizada → vetor
+const vetoresPorChave = new Map(); // "id|hash do texto" → vetor (não some quando o catálogo recarrega)
+
+/** Por quanto tempo uma pergunta fica guardada no DynamoDB. */
+const DIAS_PERGUNTA_GUARDADA = 30;
+
+/** Hash curto de um texto: muda o texto (ou o modelo), muda a chave. */
+export const hashDe = (texto) => createHash("sha256").update(`${MODELO}|${texto}`).digest("hex").slice(0, 16);
+
+/**
+ * Vetor ↔ binário: 1536 números viram 6 KB (Float32), em vez de ~30 KB como
+ * lista de números do DynamoDB.
+ */
+export const vetorParaBinario = (vetor) => new Uint8Array(new Float32Array(vetor).buffer);
+export const binarioParaVetor = (binario) => Array.from(new Float32Array(Uint8Array.from(binario).buffer));
 
 /** Tira acentos e maiúsculas: "Verão" e "verao" viram a mesma coisa. */
 export const normalizar = (texto) =>
@@ -169,7 +198,7 @@ export function buscarPorPalavras(produtos, pergunta) {
 
 /**
  * Fica com os produtos realmente parecidos: acima de um mínimo e perto do
- * melhor resultado (senão, toda busca devolveria os 6 produtos).
+ * melhor resultado (senão, toda busca devolveria o catálogo inteiro).
  *
  * Os números vieram de buscas reais na loja: com folga de 0,08, "pijama para
  * o frio" trazia também um pijama de short, e "estampa de flores", 5 dos 6
@@ -184,17 +213,73 @@ export function escolherResultados(pontuados) {
   return ordenados.filter((r) => r.pontuacao >= CORTE.minimo && r.pontuacao >= melhor - CORTE.folgaDoMelhor).slice(0, 6);
 }
 
-async function buscarPorSignificado(chave, produtos, pergunta) {
-  if (!catalogo.vetores) catalogo.vetores = await gerarVetores(chave, produtos.map(textoDoProduto));
+/**
+ * Os vetores dos produtos, na ordem do catálogo. Procura na memória, depois
+ * no DynamoDB, e só calcula na OpenAI o que faltar (produto novo ou texto
+ * alterado), guardando o resultado para as próximas Lambdas.
+ */
+async function vetoresDosProdutos(chave, produtos) {
+  const chaves = produtos.map((p) => ({ PK: `VETOR#${p.id}`, SK: hashDe(textoDoProduto(p)) }));
+  const nome = (k) => `${k.PK.slice(6)}|${k.SK}`;
 
-  const chaveCache = normalizar(pergunta);
-  let vetor = cachePerguntas.get(chaveCache);
+  const faltando = chaves.filter((k) => !vetoresPorChave.has(nome(k)));
+  if (faltando.length > 0) {
+    const { Responses } = await dynamo.send(
+      new BatchGetCommand({ RequestItems: { [process.env.TABELA_BUSCA]: { Keys: faltando } } }),
+    );
+    for (const item of Responses?.[process.env.TABELA_BUSCA] ?? []) {
+      vetoresPorChave.set(nome(item), binarioParaVetor(item.vetor));
+    }
+  }
+
+  const aCalcular = produtos.filter((_, i) => !vetoresPorChave.has(nome(chaves[i])));
+  if (aCalcular.length > 0) {
+    const novos = await gerarVetores(chave, aCalcular.map(textoDoProduto));
+    const itens = aCalcular.map((p, i) => {
+      const k = chaves[produtos.indexOf(p)];
+      vetoresPorChave.set(nome(k), novos[i]);
+      return { PutRequest: { Item: { ...k, vetor: vetorParaBinario(novos[i]) } } };
+    });
+    // Guardar é "melhor esforço": se falhar, a busca segue e tenta guardar na próxima.
+    for (let i = 0; i < itens.length; i += 25) {
+      await dynamo
+        .send(new BatchWriteCommand({ RequestItems: { [process.env.TABELA_BUSCA]: itens.slice(i, i + 25) } }))
+        .catch((erro) => console.error(`Não consegui guardar os vetores (${erro.name}).`));
+    }
+  }
+
+  return chaves.map((k) => vetoresPorChave.get(nome(k)));
+}
+
+/** Vetor de uma pergunta: memória → DynamoDB → OpenAI (gasta 1 do limite do dia). */
+async function vetorDaPergunta(chave, pergunta) {
+  const normalizada = normalizar(pergunta);
+  const naMemoria = cachePerguntas.get(normalizada);
+  if (naMemoria) return naMemoria;
+
+  const k = { PK: `PERGUNTA#${hashDe(normalizada)}`, SK: MODELO };
+  const guardada = await dynamo.send(new GetCommand({ TableName: process.env.TABELA_BUSCA, Key: k })).catch(() => ({}));
+  let vetor = guardada?.Item ? binarioParaVetor(guardada.Item.vetor) : null;
+
   if (!vetor) {
     if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
     [vetor] = await gerarVetores(chave, [pergunta]);
-    if (cachePerguntas.size >= 200) cachePerguntas.delete(cachePerguntas.keys().next().value);
-    cachePerguntas.set(chaveCache, vetor);
+    const expiraEm = Math.floor(Date.now() / 1000) + DIAS_PERGUNTA_GUARDADA * 86400;
+    await dynamo
+      .send(new PutCommand({ TableName: process.env.TABELA_BUSCA, Item: { ...k, vetor: vetorParaBinario(vetor), expiraEm } }))
+      .catch((erro) => console.error(`Não consegui guardar a pergunta (${erro.name}).`));
   }
+
+  if (cachePerguntas.size >= 200) cachePerguntas.delete(cachePerguntas.keys().next().value);
+  cachePerguntas.set(normalizada, vetor);
+  return vetor;
+}
+
+async function buscarPorSignificado(chave, produtos, pergunta) {
+  // os dois em paralelo: vetores do catálogo e vetor da pergunta
+  const [vetoresProdutos, vetor] = await Promise.all([vetoresDosProdutos(chave, produtos), vetorDaPergunta(chave, pergunta)]);
+  if (!vetor) return null;
+  catalogo.vetores = vetoresProdutos;
 
   // nota híbrida: significado (cosseno) + bônus pelas palavras que aparecem no produto
   const palavras = palavrasDaPergunta(pergunta);
@@ -217,8 +302,8 @@ export const handler = async (evento) => {
     return resposta(400, { erro: "A busca precisa ter de 2 a 100 caracteres." });
   }
 
-  const { produtos } = await carregarCatalogo();
-  const chave = await lerChave();
+  // catálogo e chave em paralelo: na primeira chamada, um não espera o outro
+  const [{ produtos }, chave] = await Promise.all([carregarCatalogo(), lerChave()]);
 
   if (chave) {
     try {
