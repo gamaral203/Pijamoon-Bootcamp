@@ -18,15 +18,14 @@ test('o User Pool sai junto no cdk destroy', () => {
   template.hasResource('AWS::Cognito::UserPool', { DeletionPolicy: 'Delete' });
 });
 
-test('o app client do site é público, sem OAuth, e aceita o login por SRP (a senha não sai do navegador)', () => {
+test('o app client do site é público, sem OAuth, e o login é por SRP (a senha não sai do navegador)', () => {
   template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
     GenerateSecret: false,
     PreventUserExistenceErrors: 'ENABLED',
     AllowedOAuthFlowsUserPoolClient: false,
   });
   const [cliente] = Object.values(template.findResources('AWS::Cognito::UserPoolClient'));
-  // USER_PASSWORD_AUTH ainda ligado durante a troca do login (ver autenticacao.ts)
-  expect(cliente.Properties.ExplicitAuthFlows.sort()).toEqual(['ALLOW_REFRESH_TOKEN_AUTH', 'ALLOW_USER_PASSWORD_AUTH', 'ALLOW_USER_SRP_AUTH']);
+  expect(cliente.Properties.ExplicitAuthFlows.sort()).toEqual(['ALLOW_REFRESH_TOKEN_AUTH', 'ALLOW_USER_SRP_AUTH']);
 });
 
 test('rotas de sessão (cookie HttpOnly) sem authorizer: quem prova a identidade é o cookie', () => {
