@@ -58,11 +58,19 @@ function capitalizar(texto: string): string {
 /* ============================================================
  * Usuário e carrinho
  * ============================================================
- * Login com Amazon Cognito: a "sessão" guardada no navegador são os tokens
- * que o Cognito entregou no login (ver ts/auth.ts, que conversa com ele).
- * O nome e o e-mail do usuário são lidos de dentro do ID token, que é um
- * JWT: um JSON assinado, que qualquer um consegue LER, mas ninguém consegue
- * ALTERAR sem invalidar a assinatura (quem confere é o API Gateway).
+ * Login com Amazon Cognito (ver ts/auth.ts e ts/srp.ts). Depois do feedback
+ * do Desafio 1, nenhum token fica mais no localStorage:
+ *
+ *   - o refresh token (30 dias) fica num cookie HttpOnly, que o JavaScript
+ *     não lê (guardado pela Lambda backend/sessao);
+ *   - o ID token (1 hora) fica só na memória desta página (idTokenEmMemoria)
+ *     e é pedido de novo a cada página;
+ *   - no localStorage fica só o "perfil" (nome e e-mail), para o cabeçalho
+ *     mostrar quem está logado sem esperar a rede. Não é credencial: sem o
+ *     cookie, ele não abre nada na API.
+ *
+ * O ID token é um JWT: um JSON assinado, que qualquer um consegue LER, mas
+ * ninguém consegue ALTERAR sem invalidar a assinatura (quem confere é o API Gateway).
  *
  * O carrinho continua no localStorage do visitante (carrinho no back-end é
  * um extra do roadmap).
@@ -80,18 +88,12 @@ interface ItemCarrinho {
   quantidade: number;
 }
 
-/** Os tokens que o Cognito entrega no login. */
-interface Sessao {
-  /** JWT com quem é o usuário (sub, email, name); vence em 1 hora. */
-  idToken: string;
-  /** Serve para pedir um ID token novo sem a senha; vence em 30 dias. */
-  refreshToken: string;
-}
-
 /** Chaves usadas no localStorage do navegador — nomes prefixados "pijamoon_"
  *  pra não colidir com nada de outro site guardado no mesmo navegador. */
-const CHAVE_SESSAO = "pijamoon_sessao";
+const CHAVE_PERFIL = "pijamoon_perfil";
 const CHAVE_CARRINHO = "pijamoon_carrinho";
+/** Onde os tokens ficavam ANTES do ajuste: só é lido para migrar e apagar. */
+const CHAVE_SESSAO_ANTIGA = "pijamoon_sessao";
 /** Chave do login simulado antigo: só é apagada, para não sobrar lixo. */
 const CHAVE_USUARIO_ANTIGA = "pijamoon_usuario";
 
@@ -110,41 +112,60 @@ function lerClaimsDoToken(token: string): Record<string, unknown> | null {
   }
 }
 
-/** Lê a sessão salva, ou null se ninguém estiver logado. */
-function obterSessao(): Sessao | null {
-  const bruto = localStorage.getItem(CHAVE_SESSAO);
-  if (!bruto) return null;
-  try {
-    const sessao = JSON.parse(bruto) as Sessao;
-    return sessao.idToken && sessao.refreshToken ? sessao : null;
-  } catch {
-    // localStorage corrompido/editado à mão — trata como "não logado" em vez de quebrar a página
-    return null;
-  }
-}
+/** O ID token desta página (só em memória: some ao trocar de página). */
+let idTokenEmMemoria: string | null = null;
 
-/** Salva os tokens do Cognito — chamado depois do login (ts/auth.ts). */
-function salvarSessao(sessao: Sessao): void {
-  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
-  localStorage.removeItem(CHAVE_USUARIO_ANTIGA);
-}
-
-/**
- * O usuário logado, lido do ID token, ou null. Mesmo com o ID token vencido,
- * a pessoa continua logada enquanto houver refresh token: o token novo é
- * pedido na hora de chamar a API (ver obterTokenValido em ts/auth.ts).
- */
-function obterUsuario(): Usuario | null {
-  const sessao = obterSessao();
-  const claims = sessao && lerClaimsDoToken(sessao.idToken);
+/** Perfil a partir das claims do ID token (nome e e-mail), ou null. */
+function perfilDoToken(idToken: string): Usuario | null {
+  const claims = lerClaimsDoToken(idToken);
   if (!claims || typeof claims.email !== "string") return null;
   return { nome: typeof claims.name === "string" ? claims.name : claims.email, email: claims.email };
 }
 
-/** "Logout": apaga os tokens do navegador. */
-function sairUsuario(): void {
-  localStorage.removeItem(CHAVE_SESSAO);
+/** Guarda o ID token novo na memória e o perfil (nome e e-mail) no localStorage. */
+function definirSessao(idToken: string): void {
+  idTokenEmMemoria = idToken;
+  const perfil = perfilDoToken(idToken);
+  if (perfil) localStorage.setItem(CHAVE_PERFIL, JSON.stringify(perfil));
   localStorage.removeItem(CHAVE_USUARIO_ANTIGA);
+}
+
+/**
+ * O usuário logado (pelo perfil guardado), ou null. Quem ainda tem os tokens
+ * no formato antigo continua logado: o perfil sai do ID token antigo, e o
+ * refresh token antigo vira cookie na primeira chamada (ver ts/auth.ts).
+ */
+function obterUsuario(): Usuario | null {
+  try {
+    const perfil = JSON.parse(localStorage.getItem(CHAVE_PERFIL) ?? "null");
+    if (perfil && typeof perfil.email === "string" && typeof perfil.nome === "string") return perfil;
+  } catch {
+    // localStorage editado à mão: trata como "não logado" em vez de quebrar a página
+  }
+  try {
+    const antiga = JSON.parse(localStorage.getItem(CHAVE_SESSAO_ANTIGA) ?? "null");
+    return antiga?.idToken && antiga?.refreshToken ? perfilDoToken(antiga.idToken) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sair: apaga o perfil e o token da memória, pede ao servidor para revogar o
+ * login e apagar o cookie, e limpa o carrinho DO NAVEGADOR (o da conta segue
+ * salvo no servidor e volta no próximo login). Sem isso, quem usasse o mesmo
+ * navegador depois veria a sacola da conta anterior, e ela se juntaria à
+ * sacola de outra conta no login seguinte.
+ */
+function sairUsuario(): void {
+  idTokenEmMemoria = null;
+  for (const chave of [CHAVE_PERFIL, CHAVE_SESSAO_ANTIGA, CHAVE_USUARIO_ANTIGA, CHAVE_CARRINHO, "pijamoon_mesclar_carrinho"]) {
+    localStorage.removeItem(chave);
+  }
+  // keepalive: o pedido termina mesmo que a página mude logo em seguida
+  fetch("/api/sessao", { method: "DELETE", headers: { "x-pijamoon-sessao": "1" }, keepalive: true }).catch(() => {
+    // sem rede: o cookie vence sozinho; o perfil e o carrinho já saíram daqui
+  });
 }
 
 /** Lê a lista de itens do carrinho, ou array vazio se não tiver nada salvo. */

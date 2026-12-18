@@ -70,11 +70,8 @@ export class Autenticacao extends Construct {
     // (roda no navegador), então não tem segredo (client secret).
     this.clienteSite = this.userPool.addClient('ClienteSite', {
       authFlows: {
-        // SRP: a senha não sai do navegador (ajuste do feedback do Desafio 1).
-        // O USER_PASSWORD_AUTH fica ligado só durante a troca: o site no ar
-        // ainda o usa, e o cache do CloudFront pode entregar o auth.js antigo
-        // por até 24 h. Ele sai no passo seguinte, junto com o login novo.
-        userPassword: true,
+        // SRP: a senha não sai do navegador. O USER_PASSWORD_AUTH (que mandava
+        // a senha ao Cognito) foi desligado depois do feedback do Desafio 1.
         userSrp: true,
       },
       generateSecret: false,

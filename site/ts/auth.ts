@@ -6,8 +6,12 @@
  * (SignUp, ConfirmSignUp, InitiateAuth...). As operações de cadastro e login
  * são "públicas": só pedem o id do app client, que não é segredo.
  *
- * A senha vai do navegador direto para o Cognito, por HTTPS. Ela nunca passa
- * pela API da loja nem pelas Lambdas.
+ * Login com SRP (ts/srp.ts): a senha não sai do navegador, nem para o
+ * Cognito. Só o cadastro (SignUp) ainda envia a senha, direto ao Cognito
+ * por HTTPS: é assim que ele cria o "verificador" da conta.
+ *
+ * Depois do login, o refresh token vai UMA vez para /api/sessao, que o guarda
+ * num cookie HttpOnly; o ID token fica só na memória da página (ts/shared.ts).
  *
  * A configuração (região e id do app client) vem do js/config.js, gerado
  * pelo CDK no deploy: muda a cada conta, então não fica fixa no código.
@@ -16,6 +20,7 @@
 interface ConfigPijamoon {
   regiao: string;
   idClienteCognito: string;
+  idUserPool: string;
 }
 
 /** Erro devolvido pelo Cognito, com o tipo (ex.: "UsernameExistsException"). */
@@ -73,41 +78,107 @@ async function reenviarCodigo(email: string): Promise<void> {
   await chamarCognito("ResendConfirmationCode", { Username: email });
 }
 
-/** Faz o login e guarda os tokens no navegador. */
-async function entrar(email: string, senha: string): Promise<void> {
-  const { AuthenticationResult } = await chamarCognito("InitiateAuth", {
-    AuthFlow: "USER_PASSWORD_AUTH",
-    AuthParameters: { USERNAME: email, PASSWORD: senha },
+/** Chama uma rota de sessão da loja (o cookie HttpOnly vai e volta sozinho). */
+function chamarSessao(caminho: string, corpo?: unknown): Promise<Response> {
+  return fetch(caminho, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-pijamoon-sessao": "1" },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
   });
-  salvarSessao({ idToken: AuthenticationResult.IdToken, refreshToken: AuthenticationResult.RefreshToken });
+}
+
+/**
+ * Faz o login com SRP: prova ao Cognito que sabe a senha sem enviá-la.
+ * Depois, o refresh token vai para o cookie HttpOnly (/api/sessao) e o
+ * ID token fica na memória.
+ */
+async function entrar(email: string, senha: string): Promise<void> {
+  const { idUserPool } = configPijamoon();
+  const inicio = iniciarSrp();
+
+  const { ChallengeName, ChallengeParameters: p } = await chamarCognito("InitiateAuth", {
+    AuthFlow: "USER_SRP_AUTH",
+    AuthParameters: { USERNAME: email, SRP_A: inicio.A.toString(16) },
+  });
+  if (ChallengeName !== "PASSWORD_VERIFIER") throw new ErroCognito("DesafioInesperado", String(ChallengeName));
+
+  const { assinatura, carimbo } = await responderDesafioSrp(inicio, {
+    usuario: p.USER_ID_FOR_SRP,
+    senha,
+    idUserPool,
+    salt: p.SALT,
+    srpB: p.SRP_B,
+    secretBlock: p.SECRET_BLOCK,
+  });
+
+  const { AuthenticationResult } = await chamarCognito("RespondToAuthChallenge", {
+    ChallengeName: "PASSWORD_VERIFIER",
+    ChallengeResponses: {
+      USERNAME: p.USER_ID_FOR_SRP,
+      PASSWORD_CLAIM_SECRET_BLOCK: p.SECRET_BLOCK,
+      TIMESTAMP: carimbo,
+      PASSWORD_CLAIM_SIGNATURE: assinatura,
+    },
+  });
+
+  // o refresh token passa pelo JavaScript só aqui, uma vez, a caminho do cookie
+  const resposta = await chamarSessao("/api/sessao", { refreshToken: AuthenticationResult.RefreshToken });
+  if (!resposta.ok) throw new ErroCognito("SessaoNaoGuardada", `/api/sessao respondeu ${resposta.status}`);
+  definirSessao(AuthenticationResult.IdToken);
   // o carrinho montado antes do login se junta ao salvo no servidor (ts/carrinho-sync.ts)
   localStorage.setItem("pijamoon_mesclar_carrinho", "1");
 }
 
-/**
- * Devolve um ID token que ainda vale por pelo menos 1 minuto, para mandar à
- * API. Se o atual venceu, pede um novo ao Cognito com o refresh token, sem
- * pedir a senha de novo. Se nem isso der (ex.: refresh token vencido), a
- * sessão acabou: desloga e devolve null.
- */
-async function obterTokenValido(): Promise<string | null> {
-  const sessao = obterSessao();
-  if (!sessao) return null;
+/** Uma renovação por vez: várias partes da página pedindo o token juntas esperam a mesma. */
+let renovacaoEmAndamento: Promise<string | null> | null = null;
 
-  const expiraEm = Number(lerClaimsDoToken(sessao.idToken)?.exp ?? 0) * 1000;
-  if (expiraEm - Date.now() > 60_000) return sessao.idToken;
+/**
+ * Pede um ID token novo ao servidor (o cookie HttpOnly vai junto). Quem ainda
+ * tem os tokens no formato antigo (localStorage) é migrado: o refresh token
+ * antigo vira cookie e sai do localStorage.
+ */
+async function renovarSessao(): Promise<string | null> {
+  let refreshAntigo: string | null = null;
+  try {
+    refreshAntigo = JSON.parse(localStorage.getItem(CHAVE_SESSAO_ANTIGA) ?? "null")?.refreshToken ?? null;
+  } catch {
+    refreshAntigo = null;
+  }
 
   try {
-    const { AuthenticationResult } = await chamarCognito("InitiateAuth", {
-      AuthFlow: "REFRESH_TOKEN_AUTH",
-      AuthParameters: { REFRESH_TOKEN: sessao.refreshToken },
-    });
-    salvarSessao({ idToken: AuthenticationResult.IdToken, refreshToken: sessao.refreshToken });
-    return AuthenticationResult.IdToken;
+    const resposta = refreshAntigo
+      ? await chamarSessao("/api/sessao", { refreshToken: refreshAntigo })
+      : await chamarSessao("/api/sessao/renovar");
+    if (refreshAntigo) localStorage.removeItem(CHAVE_SESSAO_ANTIGA);
+
+    if (resposta.status === 401) {
+      sairUsuario(); // a sessão acabou (vencida ou revogada): entra de novo
+      return null;
+    }
+    if (!resposta.ok) return null; // falha passageira: continua logado e tenta na próxima
+    const { idToken } = await resposta.json();
+    definirSessao(idToken);
+    return idToken;
   } catch {
-    sairUsuario();
-    return null;
+    return null; // sem rede: tenta de novo na próxima chamada
   }
+}
+
+/**
+ * Devolve um ID token que ainda vale por pelo menos 1 minuto, para mandar à
+ * API. Na primeira chamada de cada página (ou com o token vencendo), pede um
+ * novo ao servidor. Sem login, ou com a sessão encerrada, devolve null.
+ */
+async function obterTokenValido(): Promise<string | null> {
+  if (!obterUsuario()) return null;
+  if (idTokenEmMemoria) {
+    const expiraEm = Number(lerClaimsDoToken(idTokenEmMemoria)?.exp ?? 0) * 1000;
+    if (expiraEm - Date.now() > 60_000) return idTokenEmMemoria;
+  }
+  renovacaoEmAndamento ??= renovarSessao().finally(() => {
+    renovacaoEmAndamento = null;
+  });
+  return renovacaoEmAndamento;
 }
 
 /** Traduz os erros do Cognito para mensagens que o cliente entende. */
@@ -132,6 +203,8 @@ function mensagemDoErro(erro: unknown): string {
     case "TooManyRequestsException":
     case "TooManyFailedAttemptsException":
       return "Muitas tentativas. Espere alguns minutos e tente de novo.";
+    case "SessaoNaoGuardada":
+      return "Entramos na sua conta, mas não conseguimos guardar o login. Tente de novo em instantes.";
     case "SemConfig":
       return "O login não está disponível neste ambiente (falta o js/config.js).";
     default:
