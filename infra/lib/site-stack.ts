@@ -286,7 +286,12 @@ export class SiteStack extends cdk.Stack {
     /* ------------------------------------------------------------------
      * Saídas
      * ------------------------------------------------------------------ */
-    new cdk.CfnOutput(this, 'UrlLoja', { value: `https://${distribuicao.distributionDomainName}` });
+    // O endereço (DomainName) é um atributo que o CloudFormation precisa LER da
+    // distribuição a cada deploy, e a SCP da academia nega até a leitura. Com o
+    // CloudFront bloqueado, a saída sai do template (o endereço está no README).
+    if (liberado) {
+      new cdk.CfnOutput(this, 'UrlLoja', { value: `https://${distribuicao.distributionDomainName}` });
+    }
     new cdk.CfnOutput(this, 'IdDistribuicao', { value: distribuicao.distributionId });
     new cdk.CfnOutput(this, 'NomeFuncaoDisjuntor', { value: funcaoDisjuntor.functionName });
   }

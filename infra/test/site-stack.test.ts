@@ -123,6 +123,13 @@ describe('CloudFront Function: completa endereços de pasta', () => {
 });
 
 describe('CloudFront bloqueado pela SCP (padrão de hoje)', () => {
+  test('não lê nenhum atributo da distribuição (a SCP nega até a leitura, e o deploy falharia)', () => {
+    const json = JSON.stringify(template.toJSON());
+    const [idDistribuicao] = Object.keys(template.findResources('AWS::CloudFront::Distribution'));
+    expect(json).not.toContain(`"Fn::GetAtt":["${idDistribuicao}"`);
+    expect(template.toJSON().Outputs?.UrlLoja).toBeUndefined();
+  });
+
   test('o deploy não invalida o cache: a invalidação derrubaria o deploy', () => {
     const [copia] = Object.values(template.findResources('Custom::CDKBucketDeployment'));
     expect(copia.Properties.DistributionId).toBeUndefined();
