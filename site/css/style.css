@@ -3034,3 +3034,146 @@ body.menu-aberto .cabecalho-nav {
     transform: none !important;
   }
 }
+
+/* ============================================================
+ * Consultora virtual (assistente com RAG): botão flutuante + chat
+ * (ts/assistente.ts monta o HTML)
+ * ============================================================ */
+.assistente {
+  position: fixed;
+  right: clamp(0.75rem, 3vw, 1.5rem);
+  bottom: clamp(0.75rem, 3vw, 1.5rem);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+  font-family: var(--fonte-corpo);
+}
+
+.assistente-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 1.15rem;
+  border: 0;
+  border-radius: var(--pilula);
+  background: var(--cor-primaria);
+  color: var(--cor-primaria-texto);
+  font: 500 0.95rem var(--fonte-corpo);
+  box-shadow: 0 10px 30px rgba(13, 35, 64, 0.25);
+  cursor: pointer;
+  transition: background 0.2s var(--suave), transform 0.2s var(--suave);
+}
+.assistente-botao:hover { background: var(--cor-primaria-hover); transform: translateY(-1px); }
+.assistente.aberto .assistente-botao span { display: none; }
+
+.assistente-painel {
+  width: min(380px, calc(100vw - 1.5rem));
+  height: min(560px, calc(100vh - 7rem));
+  display: flex;
+  flex-direction: column;
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-g);
+  box-shadow: 0 20px 50px rgba(13, 35, 64, 0.22);
+  overflow: hidden;
+}
+.assistente-painel[hidden] { display: none; }
+
+.assistente-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  background: var(--cor-fundo-hero);
+  border-bottom: 1px solid var(--cor-borda);
+}
+.assistente-titulo { margin: 0; font: 600 1.05rem var(--fonte-titulo); color: var(--cor-texto-forte); }
+.assistente-subtitulo { margin: 0.1rem 0 0; font-size: 0.78rem; color: var(--cor-texto-suave); }
+.assistente-fechar {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--pilula);
+  background: transparent;
+  color: var(--cor-texto-forte);
+  cursor: pointer;
+}
+.assistente-fechar:hover { background: var(--cor-hover); }
+
+.assistente-mensagens {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+}
+.assistente-msg {
+  max-width: 88%;
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--raio);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.assistente-msg-assistente {
+  align-self: flex-start;
+  background: var(--cor-imagem);
+  color: var(--cor-texto-forte);
+  border-bottom-left-radius: 4px;
+}
+.assistente-msg-cliente {
+  align-self: flex-end;
+  background: var(--cor-primaria);
+  color: var(--cor-primaria-texto);
+  border-bottom-right-radius: 4px;
+}
+.assistente-msg a { color: inherit; font-weight: 600; text-decoration: underline; }
+.assistente-digitando { opacity: 0.7; font-style: italic; }
+
+.assistente-sugestoes { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0 1rem 0.6rem; }
+.assistente-sugestoes:empty { display: none; }
+.assistente-sugestoes .chip { font-size: 0.8rem; }
+
+.assistente-form {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--cor-borda);
+}
+.assistente-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--cor-borda-forte);
+  border-radius: var(--pilula);
+  background: var(--cor-fundo);
+  color: var(--cor-texto-forte);
+  font: 400 0.92rem var(--fonte-corpo);
+}
+.assistente-enviar {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--pilula);
+  background: var(--cor-primaria);
+  color: var(--cor-primaria-texto);
+  cursor: pointer;
+}
+.assistente-form.esperando .assistente-enviar { opacity: 0.5; cursor: wait; }
+.assistente-aviso { margin: 0; padding: 0 1rem 0.75rem; font-size: 0.72rem; color: var(--cor-texto-suave); text-align: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .assistente-botao { transition: none; }
+}
