@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import catalogo from "../../infra/dados/produtos.json" with { type: "json" };
-import { vigiarErros, abrirVitrine } from "./ajuda";
+import { vigiarErros, abrirVitrine, digitarNaBusca } from "./ajuda";
 
 test.describe("Vitrine", () => {
   test("mostra um card para cada produto do catálogo, sem erro no console", async ({ page }) => {
@@ -31,12 +31,12 @@ test.describe("Vitrine", () => {
     });
     await abrirVitrine(page);
 
-    await page.locator("#busca").fill("ursinho");
+    await digitarNaBusca(page, "ursinho");
     const esperados = catalogo.filter((p) => p.nome.toLowerCase().includes("ursinho"));
     await expect(page.locator(".produto-card")).toHaveCount(esperados.length);
     expect(chamouApi).toBe(false);
 
-    await page.locator("#busca").fill("");
+    await digitarNaBusca(page, "");
     await expect(page.locator(".produto-card")).toHaveCount(catalogo.length);
   });
 
@@ -47,7 +47,7 @@ test.describe("Vitrine", () => {
     );
     await abrirVitrine(page);
 
-    await page.locator("#busca").fill("algo fresquinho pro verão");
+    await digitarNaBusca(page, "algo fresquinho pro verão");
     await expect(page.locator(".produto-card")).toHaveCount(2);
     await expect(page.locator(".produto-card .produto-nome")).toHaveText(
       ordem.map((id) => catalogo.find((p) => p.id === id)!.nome),
@@ -59,7 +59,7 @@ test.describe("Vitrine", () => {
     await page.route("**/api/products/search**", (rota) => rota.fulfill({ status: 503, json: {} }));
     await abrirVitrine(page);
 
-    await page.locator("#busca").fill("qualquer coisa estranha");
+    await digitarNaBusca(page, "qualquer coisa estranha");
     await expect(page.locator("#status")).toContainText("Não deu para usar a busca inteligente");
   });
 
