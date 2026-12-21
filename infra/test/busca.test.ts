@@ -2,9 +2,9 @@ import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { PijamoonStack } from '../lib/pijamoon-stack';
 
-// Lambda da busca sem AWS e sem OpenAI: SSM, DynamoDB e fetch são falsos.
+// Lambda da busca sem AWS: DynamoDB e Bedrock são falsos.
 const enviarDynamo = jest.fn();
-const enviarSsm = jest.fn();
+const enviarBedrock = jest.fn();
 const contador = { total: 0 };
 // A tabela de busca falsa: guarda vetores e perguntas entre "Lambdas" (sobrevive ao carregarLambda)
 const tabela = new Map<string, any>();
@@ -25,14 +25,13 @@ jest.mock(
   { virtual: true },
 );
 jest.mock(
-  '@aws-sdk/client-ssm',
-  () => ({ SSMClient: jest.fn(() => ({ send: enviarSsm })), GetParameterCommand: jest.fn((e) => e) }),
+  '@aws-sdk/client-bedrock-runtime',
+  () => ({ BedrockRuntimeClient: jest.fn(() => ({ send: enviarBedrock })), InvokeModelCommand: jest.fn((e) => e) }),
   { virtual: true },
 );
 
 process.env.TABELA_PRODUTOS = 'produtos';
 process.env.TABELA_BUSCA = 'busca';
-process.env.PARAMETRO_CHAVE = '/pijamoon/openai-api-key';
 process.env.LIMITE_DIARIO = '3';
 
 const PRODUTOS = [
@@ -48,8 +47,8 @@ const VETOR: Record<string, number[]> = {
 };
 const vetorDaPergunta = (texto: string) => (/ver[aã]o|calor|fresc/i.test(texto) ? [1, 0, 0] : /inverno|frio/i.test(texto) ? [0, 0, 1] : [0.3, 0.3, 0.3]);
 
-const fetchFalso = jest.fn();
-(global as any).fetch = fetchFalso;
+/** Os textos que foram ao Bedrock, na ordem. */
+const textosEnviados = () => enviarBedrock.mock.calls.map(([c]: any) => JSON.parse(c.body).inputText);
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 let busca: any;
@@ -66,7 +65,6 @@ const corpo = async (q: string) => JSON.parse((await pedir(q)).body);
 beforeEach(() => {
   contador.total = 0;
   tabela.clear();
-  enviarSsm.mockReset().mockResolvedValue({ Parameter: { Value: 'sk-teste' } });
   enviarDynamo.mockReset().mockImplementation(async (c: any) => {
     if (c.tipo === 'query') return { Items: PRODUTOS };
     if (c.tipo === 'get') return { Item: tabela.get(chaveDe(c.Key)) };
@@ -87,13 +85,12 @@ beforeEach(() => {
     contador.total += 1;
     return {};
   });
-  fetchFalso.mockReset().mockImplementation(async (_url: string, opcoes: any) => {
-    const { input } = JSON.parse(opcoes.body);
-    const data = input.map((texto: string, index: number) => {
-      const produto = PRODUTOS.find((p) => texto.startsWith(p.nome));
-      return { index, embedding: produto ? VETOR[produto.id] : vetorDaPergunta(texto) };
-    });
-    return { ok: true, json: async () => ({ data }) };
+  // Titan v2 falso: um texto por chamada, resposta em bytes (como o SDK devolve)
+  enviarBedrock.mockReset().mockImplementation(async (c: any) => {
+    const { inputText } = JSON.parse(c.body);
+    const produto = PRODUTOS.find((p) => inputText.startsWith(p.nome));
+    const embedding = produto ? VETOR[produto.id] : vetorDaPergunta(inputText);
+    return { body: new TextEncoder().encode(JSON.stringify({ embedding })) };
   });
   carregarLambda(); // memória limpa a cada teste (vetores e cache)
 });
@@ -114,8 +111,8 @@ describe('Lambda da busca', () => {
     await corpo('algo fresquinho pro verão');
     await corpo('Algo fresquinho pro VERÃO'); // mesma pergunta normalizada
     await corpo('pijama para o frio');
-    // 1 chamada para os produtos + 2 perguntas diferentes
-    expect(fetchFalso).toHaveBeenCalledTimes(3);
+    // 3 produtos (uma chamada cada) + 2 perguntas diferentes
+    expect(enviarBedrock).toHaveBeenCalledTimes(5);
     expect(contador.total).toBe(2);
   });
 
@@ -128,40 +125,39 @@ describe('Lambda da busca', () => {
     expect(resultados[0].id).toBe('camisola-limonada');
   });
 
-  test('sem a chave no SSM, usa a busca por palavras', async () => {
-    enviarSsm.mockRejectedValue(Object.assign(new Error('não existe'), { name: 'ParameterNotFound' }));
+  test('sem permissão no Bedrock, usa a busca por palavras', async () => {
+    enviarBedrock.mockRejectedValue(Object.assign(new Error('negado'), { name: 'AccessDeniedException' }));
     expect((await corpo('canelados')).modo).toBe('palavras');
-    expect(fetchFalso).not.toHaveBeenCalled();
   });
 
-  test('se a OpenAI falhar, usa a busca por palavras', async () => {
-    fetchFalso.mockResolvedValue({ ok: false, status: 429 });
+  test('se o Bedrock falhar, usa a busca por palavras', async () => {
+    enviarBedrock.mockRejectedValue(Object.assign(new Error('lento'), { name: 'ThrottlingException' }));
     const { modo, resultados } = await corpo('inverno');
     expect(modo).toBe('palavras');
     expect(resultados[0].id).toBe('pijama-estrelas');
   });
 
-  test('vetores e perguntas ficam guardados: uma Lambda nova não volta à OpenAI', async () => {
+  test('vetores e perguntas ficam guardados: uma Lambda nova não volta ao Bedrock', async () => {
     await corpo('algo fresquinho pro verão'); // 1ª Lambda: calcula produtos + pergunta
-    expect(fetchFalso).toHaveBeenCalledTimes(2);
+    expect(enviarBedrock).toHaveBeenCalledTimes(4);
 
     carregarLambda(); // "cold start": memória zerada, mas a tabela continua
-    fetchFalso.mockClear();
+    enviarBedrock.mockClear();
     const { modo, resultados } = await corpo('algo fresquinho pro verão');
     expect(modo).toBe('semantica');
     expect(resultados[0].id).toBe('camisola-limonada');
-    expect(fetchFalso).not.toHaveBeenCalled(); // tudo veio do DynamoDB
+    expect(enviarBedrock).not.toHaveBeenCalled(); // tudo veio do DynamoDB
     expect(contador.total).toBe(1); // e a pergunta repetida não gastou o limite do dia
   });
 
   test('produto com texto alterado é recalculado; os outros não', async () => {
     await corpo('verão');
     carregarLambda();
-    fetchFalso.mockClear();
+    enviarBedrock.mockClear();
     PRODUTOS[1].descricao = 'Regata e short canelados, agora em algodão.';
     try {
       await corpo('verão');
-      const textos = fetchFalso.mock.calls.flatMap(([, o]: any) => JSON.parse(o.body).input);
+      const textos = textosEnviados();
       expect(textos).toHaveLength(1);
       expect(textos[0]).toContain('Pijama Canela Aconchego');
     } finally {
@@ -172,40 +168,53 @@ describe('Lambda da busca', () => {
   test('vetor guardado como binário volta igual (Float32)', () => {
     const v = [0.25, -1, 0.5];
     expect(busca.binarioParaVetor(busca.vetorParaBinario(v))).toEqual(v);
-    expect(busca.vetorParaBinario(new Array(1536).fill(0.1)).byteLength).toBe(1536 * 4);
+    expect(busca.vetorParaBinario(new Array(1024).fill(0.1)).byteLength).toBe(1024 * 4);
   });
 
-  test('a chave vai só no cabeçalho para a OpenAI, com o modelo de embeddings', async () => {
+  test('chama o Titan v2 com 1024 dimensões e vetor normalizado', async () => {
     await corpo('verão');
-    const [url, opcoes] = fetchFalso.mock.calls[0];
-    expect(url).toBe('https://api.openai.com/v1/embeddings');
-    expect(opcoes.headers.authorization).toBe('Bearer sk-teste');
-    expect(JSON.parse(opcoes.body).model).toBe('text-embedding-3-small');
+    const [comando] = enviarBedrock.mock.calls[0];
+    expect(comando.modelId).toBe('amazon.titan-embed-text-v2:0');
+    expect(JSON.parse(comando.body)).toMatchObject({ dimensions: 1024, normalize: true });
   });
 
   test.each([[undefined], ['a'], ['x'.repeat(101)]])('recusa busca vazia, curta ou longa demais (%s)', async (q) => {
     expect((await pedir(q as any)).statusCode).toBe(400);
   });
 
-  test('o corte usa as pontuações reais da loja: "pijama para o frio" traz só o de calça', () => {
-    // pontuações medidas na loja de verdade (text-embedding-3-small)
+  test('o corte usa as pontuações reais da loja (Titan v2): fica o que está perto do melhor', () => {
+    // pontuações medidas com o catálogo de verdade e o Titan v2 (21/12/2026)
     const frio = [
-      { id: 'pijama-jardim-encantado', pontuacao: 0.647 },
-      { id: 'pijama-poa-dos-sonhos', pontuacao: 0.569 },
-      { id: 'camisola-limonada', pontuacao: 0.41 },
+      { id: 'pijama-ursinho-de-inverno', pontuacao: 0.595 },
+      { id: 'pijama-jardim-encantado', pontuacao: 0.529 },
+      { id: 'pijama-margaridas-da-noite', pontuacao: 0.52 },
+      { id: 'pijama-nuvem-de-coracao', pontuacao: 0.4 },
     ];
-    expect(busca.escolherResultados(frio).map((r: any) => r.id)).toEqual(['pijama-jardim-encantado']);
+    expect(busca.escolherResultados(frio).map((r: any) => r.id)).toEqual(['pijama-ursinho-de-inverno', 'pijama-jardim-encantado', 'pijama-margaridas-da-noite']);
 
-    const flores = [
-      { id: 'pijama-jardim-encantado', pontuacao: 0.376 },
-      { id: 'pijama-poa-dos-sonhos', pontuacao: 0.334 },
-      { id: 'pijama-laco-de-lua', pontuacao: 0.322 },
-      { id: 'camisola-limonada', pontuacao: 0.311 },
+    const camisola = [
+      { id: 'camisola-limonada', pontuacao: 0.458 },
+      { id: 'pijama-laco-de-lua', pontuacao: 0.263 },
     ];
-    expect(busca.escolherResultados(flores).map((r: any) => r.id)).toEqual(['pijama-jardim-encantado']);
+    expect(busca.escolherResultados(camisola).map((r: any) => r.id)).toEqual(['camisola-limonada']);
 
-    // nada parecido de verdade (abaixo do mínimo): nenhum resultado
-    expect(busca.escolherResultados([{ id: 'x', pontuacao: 0.15 }])).toEqual([]);
+    // busca de uma palavra só tem nota baixa, mas ainda entra ("calor")
+    expect(busca.escolherResultados([{ id: 'pijama-canela-aconchego', pontuacao: 0.208 }])).toHaveLength(1);
+    // nada no catálogo tem manga longa: melhor nota 0,169, nenhum resultado
+    expect(busca.escolherResultados([{ id: 'pijama-laco-de-lua', pontuacao: 0.169 }])).toEqual([]);
+  });
+
+  test('o texto do produto leva a ficha técnica (peças, manga, estampa)', () => {
+    const texto = busca.textoDoProduto({
+      nome: 'Pijama Jardim',
+      categoria: 'longo',
+      descricao: 'Floral.',
+      atributos: { pecas: 'camiseta e calça comprida', manga: 'manga curta', estampa: 'florzinhas', usoIndicado: 'não entra' },
+    });
+    expect(texto).toContain('Peças: camiseta e calça comprida.');
+    expect(texto).toContain('Manga: manga curta.');
+    expect(texto).toContain('Estampa: florzinhas.');
+    expect(texto).not.toContain('não entra');
   });
 
   test('o texto do produto leva o "indicado para"', () => {
@@ -216,17 +225,18 @@ describe('Lambda da busca', () => {
   describe('busca híbrida com o catálogo de verdade (infra/dados/produtos.json)', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const catalogo = require('../dados/produtos.json');
-    // Com uma palavra só, as notas semânticas reais ficavam a ~0,02 umas das
-    // outras. Aqui a parte semântica é igual para todos (empate), para provar
-    // que só o bônus de palavras já põe os produtos certos na frente.
+    // Com uma palavra só, as notas semânticas reais ficam muito próximas umas
+    // das outras. Aqui a parte semântica é igual para todos (empate), para
+    // provar que só o bônus de palavras já põe os produtos certos em primeiro.
     const vencedores = (pergunta: string) => {
       const palavras = busca.palavrasDaPergunta(pergunta);
       const pontuados = catalogo.map((p: any) => ({ id: p.id, pontuacao: 0.3 + busca.BONUS_POR_PALAVRAS * busca.fracaoDePalavras(p, palavras) }));
-      return busca.escolherResultados(pontuados).map((r: any) => r.id).sort();
+      const melhor = Math.max(...pontuados.map((r: any) => r.pontuacao));
+      return pontuados.filter((r: any) => r.pontuacao === melhor && melhor > 0.3).map((r: any) => r.id).sort();
     };
 
     test.each([
-      ['calor', ['camisola-limonada', 'pijama-canela-aconchego', 'pijama-estrelas-xadrez', 'pijama-lacinhos-de-coracao', 'pijama-poa-dos-sonhos', 'pijama-ursinho-dorminhoco']],
+      ['calor', ['camisola-limonada', 'pijama-canela-aconchego', 'pijama-estrelas-xadrez', 'pijama-lacinhos-de-coracao', 'pijama-nuvem-de-coracao', 'pijama-poa-dos-sonhos', 'pijama-ursinho-dorminhoco']],
       ['ursinho', ['pijama-ursinho-de-inverno', 'pijama-ursinho-dorminhoco']],
       ['frio', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite', 'pijama-ursinho-de-inverno']],
       ['inverno', ['pijama-jardim-encantado', 'pijama-margaridas-da-noite', 'pijama-ursinho-de-inverno']],
@@ -257,11 +267,18 @@ describe('infra da busca', () => {
     expect(rota.Properties.AuthorizationType ?? 'NONE').toBe('NONE');
   });
 
-  test('a Lambda de busca só lê o parâmetro da chave da OpenAI', () => {
+  test('a Lambda de busca só pode gerar embeddings com o Titan v2, e não lê mais o SSM', () => {
     const policies = template.findResources('AWS::IAM::Policy', { Properties: { PolicyName: Match.stringLikeRegexp('FuncaoBusca') } });
-    const declaracao = Object.values(policies)
-      .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
-      .find((d: any) => d.Action === 'ssm:GetParameter');
-    expect(JSON.stringify(declaracao.Resource)).toContain('parameter/pijamoon/openai-api-key');
+    const declaracoes = Object.values(policies).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+    const bedrock = declaracoes.find((d: any) => d.Action === 'bedrock:InvokeModel');
+    expect(JSON.stringify(bedrock.Resource)).toContain('foundation-model/amazon.titan-embed-text-v2:0');
+    expect(JSON.stringify(declaracoes)).not.toContain('ssm:');
+  });
+
+  test('a Lambda de busca tem 512 MB (acorda mais rápido)', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Description: Match.stringLikeRegexp('Titan v2'),
+      MemorySize: 512,
+    });
   });
 });

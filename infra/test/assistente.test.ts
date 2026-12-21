@@ -68,7 +68,8 @@ beforeEach(() => {
 
 describe('Lambda do assistente', () => {
   test('usa o prompt do agente escrito pelo Gabriel, sem mudar nada', () => {
-    expect(assistente.PROMPT_SISTEMA.startsWith('# Task\n\nYou are the virtual pajama consultant for Pijamoon')).toBe(true);
+    // no Windows o git pode trazer o arquivo com CRLF: compara sem o tipo de quebra de linha
+    expect(assistente.PROMPT_SISTEMA.replace(/\r\n/g, "\n").startsWith('# Task\n\nYou are the virtual pajama consultant for Pijamoon')).toBe(true);
   });
 
   test('busca na Knowledge Base, responde com o modelo e devolve as fontes', async () => {

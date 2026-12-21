@@ -326,7 +326,7 @@
     if (termo.length >= 3 && filtrado.length === 0) {
       mostrarEsqueletos(3);
       statusBusca.textContent = "Procurando pelo significado…";
-      buscaAgendada = setTimeout(() => buscarPorSignificado(campoBusca.value.trim()), 700);
+      buscaAgendada = setTimeout(() => buscarPorSignificado(campoBusca.value.trim()), 400);
       return;
     }
 
@@ -343,9 +343,9 @@
   /**
    * Procura pelo SIGNIFICADO, e não pelas palavras: "algo fresquinho pro
    * verão" acha a camisola de alcinha. Quem faz a mágica é a API
-   * (GET /api/products/search, com embeddings da OpenAI); aqui o site só
-   * mostra os produtos na ordem que ela devolveu. Se a API não puder usar a
-   * OpenAI, ela mesma responde com a busca por palavras (modo "palavras").
+   * (GET /api/products/search, com embeddings do Titan v2 no Bedrock); aqui o site só
+   * mostra os produtos na ordem que ela devolveu. Se a API não puder usar o
+   * Bedrock, ela mesma responde com a busca por palavras (modo "palavras").
    */
   async function buscarPorSignificado(pergunta: string): Promise<void> {
     if (pergunta.length < 2 || pergunta === ultimaPergunta) return;

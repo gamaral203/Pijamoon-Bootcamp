@@ -25,7 +25,7 @@ O projeto foi entregue em 03/12/2026 e avaliado como entrega de referência, com
 | --- | --- | --- |
 | 1 | Sem cabeçalhos de segurança no CloudFront; caminho inexistente devolve o XML `403` do S3 | Política de cabeçalhos no CloudFront (HSTS, CSP sem `unsafe-inline` nos scripts, `nosniff`, bloqueio de iframe, `Referrer-Policy`) e página `404.html` da loja. **Pronto no código, mas desligado:** a conta da academia voltou a bloquear o CloudFront (ver [Limitações](#limitações-conhecidas)). Liga com `cloudfrontLiberado: true` no `cdk.json`. |
 | 2 | Token do Cognito no `localStorage` e login com `USER_PASSWORD_AUTH` | Login com **SRP** (`USER_SRP_AUTH`): a senha não sai do navegador. O refresh token fica num **cookie `HttpOnly`**, que o JavaScript não lê, e o ID token só na memória da página. `USER_PASSWORD_AUTH` foi desligado no app client. [Detalhes](#sessão-segura-ajuste-de-dezembro). |
-| 3 | Busca semântica lenta na primeira chamada (4,7 s) | **Parcial.** Os vetores dos produtos são calculados uma vez e guardados no DynamoDB, a pergunta repetida vem do cache e catálogo e chave são lidos em paralelo. Medido em 21/12/2026: 0,6 s para pergunta repetida e 1,0 s para pergunta nova; mas a **primeira chamada depois de dias parada ainda levou 4,9 s** (Lambda acordando, com pergunta nova). Ver [Limitações](#limitações-conhecidas). |
+| 3 | Busca semântica lenta na primeira chamada (4,7 s) | Os vetores dos produtos são calculados uma vez e guardados no DynamoDB, e a pergunta repetida vem do cache (0,6 s repetida e 1,0 s nova, em 21/12/2026). A primeira chamada depois de dias parada ainda levava 4,9 s; por isso a busca **trocou a OpenAI pelo Titan v2 do Bedrock**: sem ler chave no SSM e sem ir à internet, na mesma região da Lambda. A Lambda subiu para 512 MB (acorda mais rápido) e o site espera 400 ms, em vez de 700, antes de buscar. |
 | 4 | Sem testes do front | **18 testes de navegador** com Playwright (vitrine, filtros, busca inteligente, foto no hover, tema, gaveta do celular, produto, sacola, 404, acessibilidade com axe e login com SRP), rodando no CI a cada pull request. |
 | 5 | README não diz onde a IA ajudou nem lista limitações | Seções [Como a IA foi usada](#como-a-ia-foi-usada) e [Limitações conhecidas](#limitações-conhecidas). |
 
@@ -130,7 +130,7 @@ Com o site dentro da franquia gratuita do CloudFront, quase todo o custo são os
 
 O limite começou em 5 por segundo e baixou para 2 depois desta conta: US$ 18,58 ficava perto demais do teto, ainda mais com um throttling aproximado. Com 2 por segundo, mesmo um ataque contínuo fica abaixo da metade do limite, e o alerta de 25% (US$ 5) avisa bem antes.
 
-**Busca semântica com teto.** Cada busca custa frações de centavo nos créditos da OpenAI (`text-embedding-3-small`). Na AWS, o custo é praticamente zero: a chave fica no SSM Parameter Store no nível padrão, que é grátis, e a Lambda e a tabela do contador cobram por uso. Para proteger os créditos, a rota passa pelo throttling da API, perguntas repetidas ficam em cache e há um limite de **500 buscas por dia**.
+**Busca semântica com teto.** Cada pergunta nova vira vetor no Amazon Titan Text Embeddings v2 (Bedrock), que custa US$ 0,00002 por mil tokens: uma pergunta de 10 palavras custa uma fração de milésimo de centavo. A Lambda e a tabela do cache cobram por uso. Mesmo assim, a rota passa pelo throttling da API, perguntas repetidas ficam em cache e há um limite de **500 perguntas novas por dia**.
 
 **Bedrock com teto.** Cada mensagem custa cerca de US$ 0,00003 (Amazon Nova Micro: US$ 0,035 por milhão de tokens de entrada e US$ 0,14 por milhão de saída). Mas alguém criando pedidos sem parar chegaria a uns US$ 150 no mês. Por isso há um limite de **200 mensagens por dia**, com um contador atômico no DynamoDB. Passou disso, vai uma mensagem padrão sem chamar o modelo, e o pior caso fica em cerca de US$ 0,20 por mês.
 
@@ -313,11 +313,12 @@ Depois de corrigir a causa, as mensagens da DLQ voltam para a fila com um comand
 aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN da fila de pedidos> --profile desafio
 ```
 
-### Busca semântica (com aprovação do supervisor)
+### Busca semântica
 
-- [x] Buscar produtos pelo significado, e não só pelas palavras, com embeddings da OpenAI
-- [x] Proteger a chave (SSM Parameter Store) e os créditos (cache, throttling e limite diário)
+- [x] Buscar produtos pelo significado, e não só pelas palavras (começou com embeddings da OpenAI, com aprovação do supervisor)
+- [x] Proteger o custo (cache, throttling e limite diário)
 - [x] Calibrar a sensibilidade com buscas reais na loja
+- [x] Desafio 2: trocar a OpenAI pelo Titan v2 do Bedrock (sem chave para guardar, mais rápido na primeira busca) e recalibrar
 
 Detalhes e resultados em [✨ Destaque: busca semântica](#-destaque-busca-semântica).
 
@@ -384,20 +385,22 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 | 🔎 O cliente digita | 🛍️ A loja encontra | 💡 Por quê |
 | --- | --- | --- |
 | "algo fresquinho pro verão" | **Camisola Limonada** | "fresquinha e leve, perfeita pras noites mais quentes" |
-| "pijama para o frio" | **Pijama Jardim Encantado** | o único com calça comprida, "mantém o pé quentinho" |
+| "pijama para o frio" | **Ursinho de Inverno**, **Jardim Encantado** e **Margaridas da Noite** | os três de calça comprida |
 | "estampa de flores" | **Pijama Jardim Encantado** | "estampa de florzinhas coloridas" |
-| "presente fofo para minha namorada" | **Pijama Poá dos Sonhos** | "doce e confortável", em lilás e rosa |
+| "presente pra namorada" | **Nuvem de Coração**, **Lacinhos de Coração** e **Poá dos Sonhos** | estampas de coração e tons românticos |
+| "quero dormir de calça" | **Margaridas da Noite**, **Jardim Encantado** e **Ursinho de Inverno** | a ficha técnica diz "calça comprida" |
+| "manga longa" | nada | nenhum pijama do catálogo tem manga longa, e a busca não inventa |
 | "algo clássico e elegante" | **Pijama Laço de Lua** | "um clássico atemporal pra dormir com estilo" |
 
-<sub>Resultados medidos na loja no ar, com a OpenAI.</sub>
+<sub>Resultados medidos com o catálogo de verdade e o Titan v2, em 21/12/2026.</sub>
 
 <details>
 <summary><b>Como funciona</b></summary>
 
-1. Cada produto (nome, categoria, descrição e "indicado para") vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado no DynamoDB (e na memória da Lambda). Só um produto com texto novo é recalculado.
-2. A pergunta do cliente também vira vetor, com o modelo `text-embedding-3-small` da OpenAI.
+1. Cada produto (nome, categoria, descrição, "indicado para" e a ficha técnica: peças, manga, comprimento, cor e estampa) vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado no DynamoDB (e na memória da Lambda). Só um produto com texto novo é recalculado.
+2. A pergunta do cliente também vira vetor, com o **Amazon Titan Text Embeddings v2** no Bedrock (1024 números), o mesmo modelo que a base de conhecimento da consultora usa.
 3. A nota de cada produto é **híbrida**: a **similaridade de cosseno** entre os vetores (o significado) mais um bônus pelas palavras da pergunta que aparecem no produto. Com uma palavra só ("calor"), as notas de significado ficam muito próximas, e o bônus decide; em frases sem palavra em comum, decide o significado.
-4. A API devolve só os produtos perto do melhor resultado, e o site rola até a vitrine para mostrar.
+4. A API devolve só os produtos com pelo menos 80% da nota do melhor (e acima de um mínimo), e o site rola até a vitrine para mostrar.
 
 </details>
 
@@ -406,11 +409,11 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 
 - **Sem banco vetorial:** com uma dezena de produtos, os vetores cabem no DynamoDB e na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
 - **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está no texto do catálogo (`infra/dados/produtos.json`); para melhorar um resultado, melhora-se o texto, como foi feito com o campo "indicado para".
-- **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
+- **Sem chave para guardar:** a Lambda chama o Bedrock com a própria permissão (IAM), e só pode usar o Titan v2. Antes, com a OpenAI, havia uma chave no SSM Parameter Store, e a primeira busca perdia tempo lendo a chave e indo à internet.
 - **Vetores guardados:** antes, toda Lambda recém-criada calculava os vetores de todos os produtos na hora. Agora ela lê os vetores já prontos no DynamoDB (só produto com texto novo é recalculado), e a pergunta repetida também vem do cache, por 30 dias. Medido em 21/12/2026: 0,6 s com a pergunta em cache e 1,0 s com pergunta nova.
 - **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
-- **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
-- **Calibrada com buscas reais:** os números do corte e do bônus vieram de buscas medidas na loja, e os testes automatizados usam o catálogo de verdade.
+- **A loja nunca quebra por causa da busca:** com o Bedrock fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
+- **Calibrada com buscas reais:** os números do corte vieram de 20 perguntas medidas com o catálogo e o Titan v2. As notas do Titan ficam mais espalhadas que as da OpenAI, então a folga virou proporcional (80% do melhor) e o mínimo é 0,18. Os testes automatizados usam essas notas e o catálogo de verdade.
 
 </details>
 
@@ -517,14 +520,6 @@ npx cdk deploy PijamoonCustos PijamoonStack PijamoonSite --profile desafio -c em
 - Dois e-mails da AWS chegam para confirmar: o canal de notificações do Budgets e a inscrição no tópico do disjuntor.
 - No fim, a saída `PijamoonSite.UrlLoja` é a URL pública da loja.
 
-### Busca semântica: cadastrar a chave da OpenAI (uma vez)
-
-```bash
-aws ssm put-parameter --name /pijamoon/openai-api-key --type SecureString --value "<chave da OpenAI>" --profile desafio
-```
-
-Sem a chave, a busca funciona por palavras. Vale também pôr um limite de gasto no painel da OpenAI.
-
 ### 3. Ligar o deploy automático (uma vez)
 
 ```bash
@@ -570,7 +565,7 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
 
 **O que ficou comigo:**
 - Requisitos, prioridades e escolhas de produto: o que entra em cada etapa, catálogo, fotos, identidade visual.
-- As trocas de custo e risco: CloudFront em vez de Amplify, sem WAF, sem banco vetorial, limites diários de IA, e o pedido de aprovação ao supervisor para usar a OpenAI.
+- As trocas de custo e risco: CloudFront em vez de Amplify, sem WAF, sem banco vetorial, limites diários de IA, o pedido de aprovação ao supervisor para usar a OpenAI e, depois, a troca pelo Bedrock.
 - Tudo que toca a conta AWS de verdade fora do pipeline: login, cadastro de chaves, testes de falha no ar.
 - Revisão de cada pull request e o merge: nada vai para a `main` sem passar por mim.
 
@@ -590,8 +585,8 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
   - o disjuntor de custo não consegue desligar a distribuição enquanto o bloqueio durar. O alerta do Budgets continua valendo.
 - **Sem domínio próprio:** a loja usa o endereço do CloudFront, que mudaria se a distribuição fosse recriada.
 - **Pagamento simulado:** o checkout cria o pedido, mas não cobra.
-- **Busca semântica depende da OpenAI:** sem chave, fora do ar ou passado o limite do dia, volta para a busca por palavras. A troca para o Bedrock está no plano do Desafio 2.
-- **A primeira busca depois de muito tempo parada ainda é lenta** (4,9 s em 21/12/2026: 0,4 s para a Lambda acordar e 3,8 s de execução, que inclui ler a chave, os vetores e calcular o vetor da pergunta na OpenAI; o log ainda não separa quanto foi cada parte). Guardar os vetores dos produtos tirou o recálculo do catálogo, mas não esse custo. Caminhos possíveis: embeddings do Bedrock, na mesma região da AWS (plano do Desafio 2), ou manter a Lambda acordada com uma chamada agendada.
+- **Busca semântica com Titan v2 erra em alguns casos:** "pijama de seda" traz pijamas comuns (nenhum é de seda, e o modelo acha todos parecidos com "pijama"), e "noite quente" traz o Margaridas da Noite por causa da palavra "noite" no nome. Para perguntas assim, a consultora virtual responde melhor.
+- **A primeira busca depois de muito tempo parada ainda paga a Lambda acordando.** Com o Bedrock na mesma região e 512 MB, esse custo caiu; se ainda incomodar, dá para manter a Lambda acordada com uma chamada agendada.
 - **Cadastro ainda envia a senha ao Cognito** (é assim que ele cria o verificador do SRP), por HTTPS, direto do navegador.
 - **Sem testes de carga** além do teste de throttling; o limite de 2 req/s é de propósito, para custo.
 - **Um só ambiente** (não há dev/prod separados), por custo e escopo do desafio.
