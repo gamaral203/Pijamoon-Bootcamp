@@ -18,6 +18,7 @@ import { Monitoramento } from './monitoramento';
 import { ServicoMensagens } from './servico-mensagens';
 import { ServicoCarrinho } from './servico-carrinho';
 import { ServicoBusca } from './servico-busca';
+import { ServicoAssistente } from './servico-assistente';
 
 /** Raiz do repositório, para achar backend/ e os dados a partir de infra/lib/. */
 const RAIZ = path.join(__dirname, '..', '..');
@@ -194,6 +195,10 @@ export class PijamoonStack extends cdk.Stack {
 
     // Busca semântica no catálogo, com embeddings da OpenAI.
     new ServicoBusca(this, 'Busca', { api, tabelaProdutos });
+
+    // Assistente de compras com RAG: Knowledge Base do Bedrock (catálogo +
+    // políticas) e o Nova Pro, num chat no site.
+    new ServicoAssistente(this, 'Assistente', { api });
 
     // Extra: carrinho salvo no servidor para o cliente logado.
     const carrinho = new ServicoCarrinho(this, 'Carrinho', { api, authorizer });

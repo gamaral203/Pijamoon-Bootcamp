@@ -14,7 +14,10 @@ test('a tabela, a Lambda e a API recebem as tags de custo do projeto', () => {
 
   // Tabela e Lambda usam a lista Key/Value do CloudFormation.
   for (const tipo of ['AWS::DynamoDB::GlobalTable', 'AWS::Lambda::Function']) {
-    for (const recurso of Object.values(template.findResources(tipo))) {
+    for (const [id, recurso] of Object.entries(template.findResources(tipo))) {
+      // Lambda interna do CDK que esvazia o bucket no cdk destroy: é um recurso
+      // "cru" (CfnResource) que não aceita as tags do App.
+      if (id.startsWith('CustomS3AutoDeleteObjectsCustomResourceProvider')) continue;
       const tags = recurso.Properties.Tags ?? recurso.Properties.Replicas?.[0]?.Tags;
       expect(tags).toEqual(expect.arrayContaining(tagsEsperadas));
     }
