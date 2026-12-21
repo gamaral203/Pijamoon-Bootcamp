@@ -37,8 +37,9 @@ O avaliador também pediu uma **demonstração ao vivo do pedido de ponta a pont
 
 O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code.
 
-- **Site:** CloudFront na frente de um S3 privado (OAC), com o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
-- **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica, checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho.
+- **Site:** CloudFront na frente de um S3 privado (OAC), com páginas estáticas de produto para GEO (sitemap e `llms.txt`) e o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
+- **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica, checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho. O login usa SRP e a sessão fica em cookie HttpOnly.
+- **Consultora virtual (RAG):** a Lambda do assistente busca trechos na Knowledge Base do Bedrock (vetores no S3 Vectors, gerados pelo Titan v2 a partir do catálogo e das políticas) e responde com o Nova Pro, com cota diária no DynamoDB.
 - **Operação:** alarmes do CloudWatch, alerta de custo no AWS Budgets e deploy contínuo pelo GitHub Actions.
 
 Cada serviço tem a sua própria função e a sua própria tabela: o checkout não grava na tabela de pedidos, ele só avisa que um pedido foi feito.
