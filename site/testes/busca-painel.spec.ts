@@ -52,6 +52,25 @@ test.describe("Painel de busca", () => {
     await expect(page.locator("#status")).toContainText("busca inteligente");
   });
 
+  test("tem a logo da loja e as buscas populares; um chip já faz a busca", async ({ page }) => {
+    let pergunta = "";
+    await page.route("**/api/products/search**", (rota) => {
+      pergunta = new URL(rota.request().url()).searchParams.get("q") ?? "";
+      return rota.fulfill({ json: { modo: "semantica", resultados: [{ id: "pijama-jardim-encantado" }] } });
+    });
+    await abrirVitrine(page);
+    await page.locator("#busca").click();
+
+    await expect(page.locator(".painel-busca-logo .logo")).toBeVisible();
+    const chips = page.getByRole("group", { name: "buscas populares" }).getByRole("button");
+    await expect(chips).toHaveCount(6);
+
+    await chips.filter({ hasText: "pijama de calça" }).click();
+    await expect(page.locator(".painel-busca")).toBeHidden();
+    await expect(page.locator(".produto-card")).toHaveCount(1);
+    expect(pergunta).toBe("pijama de calça");
+  });
+
   test("Esc fecha e devolve o foco à busca do cabeçalho sem reabrir; o painel passa no axe", async ({ page }) => {
     await abrirVitrine(page);
     await page.locator("#busca").click();

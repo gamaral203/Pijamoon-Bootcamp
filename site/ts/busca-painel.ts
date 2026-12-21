@@ -6,6 +6,7 @@
  *   ("estou buscando por pijama de ursinho"), mostrando o que dá para buscar.
  * - Ao lado, a pílula da consultora virtual: abre o chat (e, se já houver
  *   texto digitado, manda esse texto como pergunta).
+ * - Logo abaixo, chips de "buscas populares": um clique já faz a busca.
  * - Embaixo, os pijamas da loja, filtrados pelo nome enquanto se digita.
  * - Enter faz a busca de sempre (a do cabeçalho): na home, a busca
  *   inteligente; nas outras páginas, leva para a home com ?q=...
@@ -22,6 +23,7 @@
   const raiz = (formCabecalho.getAttribute("action") ?? "index.html").replace(/index\.html$/, "");
   const MAXIMO_CARDS = 8;
   const EXEMPLOS_BUSCA = ["pijama de ursinho", "camisola fresquinha", "pijama de calça", "estampa de flores", "presente pra mãe"];
+  const BUSCAS_POPULARES = ["pijama de ursinho", "camisola", "pijama de calça", "estampa de flores", "presente pra namorada", "algo fresquinho pro verão"];
   const EXEMPLOS_ASSISTENTE = ["qual tamanho eu uso?", "pijama pra dar de presente", "qual o frete?", "pijama fresquinho pro verão"];
   const ICONE_LUPA = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
 
@@ -32,6 +34,8 @@
     <div class="painel-busca-fundo"></div>
     <section class="painel-busca-folha" role="dialog" aria-modal="true" aria-label="Buscar pijamas">
       <div class="painel-busca-topo">
+        <div class="painel-busca-logo"></div>
+        <div class="painel-busca-centro">
         <form class="painel-busca-form" role="search">
           <label class="sr-only" for="buscaPainel">Buscar pijamas</label>
           <input type="search" id="buscaPainel" maxlength="100" autocomplete="off" placeholder="estou buscando por ${EXEMPLOS_BUSCA[0]}">
@@ -48,9 +52,14 @@
           </span>
           <svg class="assistente-seta" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
+        </div>
         <button type="button" class="painel-busca-fechar" aria-label="Fechar a busca">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
+      </div>
+      <div class="painel-busca-populares">
+        <p class="painel-busca-subtitulo" id="buscasPopulares">buscas populares</p>
+        <div class="painel-busca-chips" role="group" aria-labelledby="buscasPopulares"></div>
       </div>
       <p class="painel-busca-titulo">comece pelos mais amados</p>
       <div class="painel-busca-lista" aria-live="polite"></div>
@@ -64,6 +73,24 @@
   const lista = painel.querySelector<HTMLDivElement>(".painel-busca-lista")!;
   const textoIa = painel.querySelector<HTMLSpanElement>(".painel-busca-ia-texto")!;
   const botaoIa = painel.querySelector<HTMLButtonElement>(".painel-busca-ia")!;
+
+  // a mesma logo do cabeçalho, no canto do painel (como na Natura)
+  const logo = document.querySelector<HTMLAnchorElement>("header .logo");
+  if (logo) painel.querySelector(".painel-busca-logo")!.appendChild(logo.cloneNode(true));
+
+  // buscas populares: um clique já faz a busca (a mesma do Enter)
+  const chips = painel.querySelector<HTMLDivElement>(".painel-busca-chips")!;
+  for (const termo of BUSCAS_POPULARES) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = termo;
+    chip.addEventListener("click", () => {
+      campo.value = termo;
+      form.requestSubmit();
+    });
+    chips.appendChild(chip);
+  }
 
   let produtos: Produto[] | null = null;
   let ignorarProximoFoco = false;
