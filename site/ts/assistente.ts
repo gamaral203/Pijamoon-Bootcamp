@@ -19,6 +19,8 @@
   const MAXIMO_GUARDADO = 30;
   const BOAS_VINDAS =
     "Oi! Sou a consultora virtual da Pijamoon. Posso sugerir pijamas, ajudar com o tamanho ou tirar dúvidas sobre entrega, trocas e pagamento.";
+  /** Frases que a pílula vai "digitando" para mostrar o que dá para perguntar. */
+  const EXEMPLOS = ["pijama pra dar de presente", "qual o frete?", "qual tamanho eu uso?", "pijama fresquinho pro verão"];
   const SUGESTOES = ["Quero um pijama fresquinho", "Qual o frete?", "Tenho 90 de busto, qual tamanho?"];
 
   const lerConversa = (): MensagemChat[] => {
@@ -42,9 +44,16 @@
   const raiz = document.createElement("div");
   raiz.className = "assistente";
   raiz.innerHTML = `
-    <button type="button" class="assistente-botao" aria-expanded="false" aria-controls="assistentePainel" aria-label="Ajuda para escolher (chat com a consultora virtual)">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>
-      <span>Ajuda para escolher</span>
+    <button type="button" class="pilula-ia assistente-botao" aria-expanded="false" aria-controls="assistentePainel">
+      <span class="assistente-icone" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/><path class="assistente-brilho" d="M16.5 3.5v3M15 5h3M20 8.5v2M19 9.5h2"/></svg>
+      </span>
+      <span class="sr-only">assistente IA Pijamoon: perguntar à consultora virtual</span>
+        <span class="assistente-chamada" aria-hidden="true">
+        <span class="assistente-chamada-titulo">assistente IA Pijamoon</span>
+        <span class="assistente-chamada-exemplo"><span class="assistente-digitado">${EXEMPLOS[0]}</span><span class="assistente-cursor"></span></span>
+      </span>
+      <svg class="assistente-seta" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
     </button>
     <section class="assistente-painel" id="assistentePainel" role="dialog" aria-label="Consultora virtual da Pijamoon" hidden>
       <header class="assistente-topo">
@@ -75,6 +84,38 @@
   const sugestoes = raiz.querySelector<HTMLDivElement>(".assistente-sugestoes")!;
   const form = raiz.querySelector<HTMLFormElement>(".assistente-form")!;
   const campo = raiz.querySelector<HTMLInputElement>("#assistenteCampo")!;
+
+  /**
+   * Efeito de digitação na pílula: escreve um exemplo, espera, apaga e passa
+   * para o próximo. Quem prefere menos movimento vê só o primeiro exemplo.
+   */
+  function animarExemplos(): void {
+    const alvo = raiz.querySelector<HTMLSpanElement>(".assistente-digitado")!;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frase = 0;
+    let letras = EXEMPLOS[0].length;
+    let apagando = true;
+    const passo = () => {
+      let espera = 500;
+      if (!raiz.classList.contains("aberto")) {
+        espera = apagando ? 35 : 75;
+        letras += apagando ? -1 : 1;
+        if (apagando && letras <= 0) {
+          apagando = false;
+          frase = (frase + 1) % EXEMPLOS.length;
+          letras = 0;
+          espera = 400;
+        } else if (!apagando && letras >= EXEMPLOS[frase].length) {
+          apagando = true;
+          espera = 1800;
+        }
+        alvo.textContent = EXEMPLOS[frase].slice(0, letras);
+      }
+      window.setTimeout(passo, espera);
+    };
+    window.setTimeout(passo, 4000);
+  }
+  animarExemplos();
 
   /**
    * Monta o texto de uma mensagem SEM innerHTML: cada pedaço vira um nó de
@@ -202,5 +243,13 @@
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     void enviar(campo.value);
+  });
+
+  // o painel de busca (ts/busca-painel.ts) abre a consultora pela pílula dele,
+  // às vezes já com uma pergunta digitada
+  document.addEventListener("pijamoon:abrir-assistente", (e) => {
+    const pergunta = ((e as CustomEvent<{ pergunta?: string }>).detail?.pergunta ?? "").trim();
+    if (painel.hidden) abrir();
+    if (pergunta) void enviar(pergunta);
   });
 })();

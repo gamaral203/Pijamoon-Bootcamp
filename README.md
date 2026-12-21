@@ -414,11 +414,11 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 
 </details>
 
-**No site:** o filtro por nome continua instantâneo enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada.
+**No site:** ao clicar na busca, um painel desce do topo (inspirado na busca da Natura). A barra vai para o centro e se completa sozinha com exemplos ("estou buscando por pijama de ursinho"), mostrando o que dá para buscar; ao lado fica a pílula da consultora virtual; embaixo, os pijamas filtrados pelo nome enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada. Quem prefere menos movimento (ajuste do sistema) vê os exemplos parados.
 
 ### 🤖 Desafio 2: consultora virtual com RAG
 
-Um chat em todas as páginas da loja ("Ajuda para escolher") responde dúvidas e recomenda pijamas **usando só o catálogo e as políticas da loja**. É um agente RAG (*Retrieval-Augmented Generation*): antes de responder, ele busca os trechos certos numa base de conhecimento e responde a partir deles.
+Um chat em todas as páginas da loja (a pílula **assistente IA Pijamoon**, no canto da tela e no painel de busca) responde dúvidas e recomenda pijamas **usando só o catálogo e as políticas da loja**. É um agente RAG (*Retrieval-Augmented Generation*): antes de responder, ele busca os trechos certos numa base de conhecimento e responde a partir deles.
 
 ```
 documentos (S3) ──ingestão──▶ Knowledge Base do Bedrock ──Titan v2──▶ vetores no S3 Vectors
