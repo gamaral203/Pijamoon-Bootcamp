@@ -3,7 +3,7 @@
  *
  * A busca comum procura PALAVRAS ("pijama" acha "pijama"). A semântica
  * procura SIGNIFICADO ("algo fresquinho pro verão" acha a camisola de
- * alcinha), usando embeddings da OpenAI: cada texto vira uma lista de
+ * alcinha), usando embeddings do Amazon Titan v2 (Bedrock): cada texto vira uma lista de
  * números (um ponto num "mapa de significados"), e textos parecidos ficam
  * perto um do outro. Buscar é achar os produtos mais perto da pergunta.
  *
@@ -14,13 +14,15 @@
  * Cuidados com custo, tempo e falha:
  * - o vetor de cada produto é calculado UMA vez e guardado no DynamoDB
  *   (chave = produto + hash do texto): só um produto novo ou com texto
- *   alterado vai à OpenAI. Antes, a primeira busca de cada Lambda (e de novo
- *   a cada 10 minutos) recalculava o catálogo inteiro e levava ~4,7 s;
+ *   alterado vai ao Bedrock;
  * - perguntas repetidas também ficam guardadas (memória + DynamoDB, 30 dias):
  *   não gastam de novo, nem depois que a Lambda reinicia;
- * - a chave no SSM e o catálogo são lidos em paralelo;
- * - no máximo LIMITE_DIARIO buscas por dia na OpenAI (contador no DynamoDB);
- * - sem chave, OpenAI fora do ar ou limite atingido: busca comum por palavras.
+ * - o Bedrock fica na mesma região da Lambda e usa a permissão da própria
+ *   função (IAM): não há chave para guardar nem chamada pela internet. Antes
+ *   (com a OpenAI), a primeira busca levava ~5 s: ler a chave no SSM + ir à
+ *   OpenAI pela internet;
+ * - no máximo LIMITE_DIARIO buscas novas por dia no Bedrock (contador no DynamoDB);
+ * - Bedrock fora do ar ou limite atingido: busca comum por palavras.
  *   A loja nunca quebra por causa da busca.
  */
 import { createHash } from "node:crypto";
@@ -34,20 +36,19 @@ import {
   QueryCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
-import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import { BedrockRuntimeClient, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
-const ssm = new SSMClient();
+const bedrock = new BedrockRuntimeClient();
 
-export const MODELO = "text-embedding-3-small";
+export const MODELO = process.env.MODELO_EMBEDDING ?? "amazon.titan-embed-text-v2:0";
+/** Tamanho do vetor do Titan v2 (aceita 256, 512 ou 1024). */
+export const DIMENSOES = 1024;
 export const LIMITE_DIARIO = Number(process.env.LIMITE_DIARIO ?? 500);
-const URL_OPENAI = "https://api.openai.com/v1/embeddings";
 
 /* ------------------------------------------------------------------ */
 /* Estado em memória (sobrevive entre invocações do mesmo ambiente)    */
 /* ------------------------------------------------------------------ */
-let chaveOpenAi; // undefined = ainda não lida; null = não existe (por enquanto)
-let chaveLidaEm = 0;
 let catalogo = { produtos: null, vetores: null, expiraEm: 0 };
 const cachePerguntas = new Map(); // pergunta normalizada → vetor
 const vetoresPorChave = new Map(); // "id|hash do texto" → vetor (não some quando o catálogo recarrega)
@@ -59,7 +60,7 @@ const DIAS_PERGUNTA_GUARDADA = 30;
 export const hashDe = (texto) => createHash("sha256").update(`${MODELO}|${texto}`).digest("hex").slice(0, 16);
 
 /**
- * Vetor ↔ binário: 1536 números viram 6 KB (Float32), em vez de ~30 KB como
+ * Vetor ↔ binário: 1024 números viram 4 KB (Float32), em vez de ~20 KB como
  * lista de números do DynamoDB.
  */
 export const vetorParaBinario = (vetor) => new Uint8Array(new Float32Array(vetor).buffer);
@@ -69,14 +70,25 @@ export const binarioParaVetor = (binario) => Array.from(new Float32Array(Uint8Ar
 export const normalizar = (texto) =>
   String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
+/** Como cada campo da ficha técnica aparece no texto do produto. */
+const NOMES_DOS_ATRIBUTOS = { pecas: "Peças", manga: "Manga", comprimento: "Comprimento", cor: "Cor", estampa: "Estampa", detalhes: "Detalhes" };
+
 /**
- * O texto de cada produto que vira vetor: nome, categoria, descrição e o
- * "indicado para" (calor/frio, ocasião, estilo). Esse último campo existe
- * para a busca: as descrições falam de temperatura de forma parecida, e sem
- * o contexto explícito "calor" e "frio" ficavam perto dos mesmos produtos.
+ * O texto de cada produto que vira vetor: nome, categoria, descrição, o
+ * "indicado para" (calor/frio, ocasião, estilo) e a ficha técnica (peças,
+ * manga, comprimento, cor, estampa). O "indicado para" existe para a busca:
+ * as descrições falam de temperatura de forma parecida, e sem o contexto
+ * explícito "calor" e "frio" ficavam perto dos mesmos produtos. A ficha faz
+ * "manga longa" ou "short" acharem o produto mesmo quando a descrição não
+ * usa essas palavras.
  */
-export const textoDoProduto = (p) =>
-  `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""} Indicado para: ${p.indicadoPara ?? ""}.`;
+export const textoDoProduto = (p) => {
+  const ficha = Object.entries(NOMES_DOS_ATRIBUTOS)
+    .filter(([campo]) => p.atributos?.[campo])
+    .map(([campo, nome]) => `${nome}: ${p.atributos[campo]}.`)
+    .join(" ");
+  return `${p.nome}. Categoria: ${p.categoria}. ${p.descricao ?? ""} Indicado para: ${p.indicadoPara ?? ""}.${ficha ? " " + ficha : ""}`;
+};
 
 /**
  * Busca HÍBRIDA: a nota de cada produto é a similaridade semântica (o
@@ -122,33 +134,26 @@ export function cosseno(a, b) {
   return produto / (Math.sqrt(normaA) * Math.sqrt(normaB));
 }
 
-async function lerChave() {
-  // Achou a chave: guarda. Não achou: tenta de novo a cada 5 minutos (ela
-  // pode ser cadastrada depois que esta Lambda já estava ligada).
-  if (chaveOpenAi || (chaveOpenAi === null && Date.now() - chaveLidaEm < 5 * 60_000)) return chaveOpenAi;
-  chaveLidaEm = Date.now();
-  try {
-    const { Parameter } = await ssm.send(
-      new GetParameterCommand({ Name: process.env.PARAMETRO_CHAVE, WithDecryption: true }),
-    );
-    chaveOpenAi = Parameter?.Value || null;
-  } catch (erro) {
-    console.error(`Chave da OpenAI indisponível (${erro.name}): usando a busca por palavras.`);
-    chaveOpenAi = null;
-  }
-  return chaveOpenAi;
-}
-
-async function gerarVetores(chave, textos) {
-  const resposta = await fetch(URL_OPENAI, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${chave}` },
-    body: JSON.stringify({ model: MODELO, input: textos }),
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!resposta.ok) throw new Error(`OpenAI respondeu ${resposta.status}`);
-  const { data } = await resposta.json();
-  return data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
+/**
+ * Transforma textos em vetores com o Titan v2. O modelo recebe um texto por
+ * chamada, então os textos vão em paralelo. "normalize" deixa todo vetor com
+ * tamanho 1 (o cosseno continua funcionando igual).
+ */
+async function gerarVetores(textos) {
+  return Promise.all(
+    textos.map(async (texto) => {
+      const r = await bedrock.send(
+        new InvokeModelCommand({
+          modelId: MODELO,
+          contentType: "application/json",
+          accept: "application/json",
+          body: JSON.stringify({ inputText: texto, dimensions: DIMENSOES, normalize: true }),
+        }),
+        { abortSignal: AbortSignal.timeout(5000) },
+      );
+      return JSON.parse(new TextDecoder().decode(r.body)).embedding;
+    }),
+  );
 }
 
 async function carregarCatalogo() {
@@ -172,7 +177,7 @@ async function reservarBuscaDoDia() {
     await dynamo.send(
       new UpdateCommand({
         TableName: process.env.TABELA_BUSCA,
-        Key: { PK: `CONTADOR#${dia}`, SK: "OPENAI" },
+        Key: { PK: `CONTADOR#${dia}`, SK: "BEDROCK" },
         // "total" é palavra reservada do DynamoDB: entra pelo apelido #total
         UpdateExpression: "ADD #total :um SET expiraEm = :expira",
         ConditionExpression: "attribute_not_exists(#total) OR #total < :limite",
@@ -187,7 +192,7 @@ async function reservarBuscaDoDia() {
   }
 }
 
-/** Busca comum (sem a OpenAI): só as palavras da pergunta que aparecem no produto. */
+/** Busca comum (sem o Bedrock): só as palavras da pergunta que aparecem no produto. */
 export function buscarPorPalavras(produtos, pergunta) {
   const palavras = palavrasDaPergunta(pergunta);
   return produtos
@@ -200,25 +205,28 @@ export function buscarPorPalavras(produtos, pergunta) {
  * Fica com os produtos realmente parecidos: acima de um mínimo e perto do
  * melhor resultado (senão, toda busca devolveria o catálogo inteiro).
  *
- * Os números vieram de buscas reais na loja: com folga de 0,08, "pijama para
- * o frio" trazia também um pijama de short, e "estampa de flores", 5 dos 6
- * produtos. Com 0,04, cada busca traz só o que faz sentido. O mínimo é baixo
- * (0,2) porque buscas de uma palavra só ("calor") têm similaridade menor.
+ * Os números vieram de buscas reais com o catálogo da loja e o Titan v2
+ * (21/12/2026). As notas do Titan ficam mais espalhadas que as da OpenAI, então
+ * a folga é proporcional ao melhor (80% dele), e não fixa: "pijama para o
+ * frio" (0,595 / 0,529 / 0,520 e depois 0,400) traz os 3 pijamas de calça, e
+ * "camisola" (0,458 e depois 0,263) traz só a camisola. O mínimo (0,18) deixa
+ * de fora o que nada no catálogo tem, como "manga longa" (melhor nota 0,169),
+ * e ainda aceita buscas de uma palavra só, que têm notas baixas ("calor": 0,208).
  */
-export const CORTE = { minimo: 0.2, folgaDoMelhor: 0.04 };
+export const CORTE = { minimo: 0.18, proporcaoDoMelhor: 0.8 };
 
 export function escolherResultados(pontuados) {
   const ordenados = [...pontuados].sort((a, b) => b.pontuacao - a.pontuacao);
   const melhor = ordenados[0]?.pontuacao ?? 0;
-  return ordenados.filter((r) => r.pontuacao >= CORTE.minimo && r.pontuacao >= melhor - CORTE.folgaDoMelhor).slice(0, 6);
+  return ordenados.filter((r) => r.pontuacao >= CORTE.minimo && r.pontuacao >= melhor * CORTE.proporcaoDoMelhor).slice(0, 6);
 }
 
 /**
  * Os vetores dos produtos, na ordem do catálogo. Procura na memória, depois
- * no DynamoDB, e só calcula na OpenAI o que faltar (produto novo ou texto
+ * no DynamoDB, e só calcula no Bedrock o que faltar (produto novo ou texto
  * alterado), guardando o resultado para as próximas Lambdas.
  */
-async function vetoresDosProdutos(chave, produtos) {
+async function vetoresDosProdutos(produtos) {
   const chaves = produtos.map((p) => ({ PK: `VETOR#${p.id}`, SK: hashDe(textoDoProduto(p)) }));
   const nome = (k) => `${k.PK.slice(6)}|${k.SK}`;
 
@@ -234,7 +242,7 @@ async function vetoresDosProdutos(chave, produtos) {
 
   const aCalcular = produtos.filter((_, i) => !vetoresPorChave.has(nome(chaves[i])));
   if (aCalcular.length > 0) {
-    const novos = await gerarVetores(chave, aCalcular.map(textoDoProduto));
+    const novos = await gerarVetores(aCalcular.map(textoDoProduto));
     const itens = aCalcular.map((p, i) => {
       const k = chaves[produtos.indexOf(p)];
       vetoresPorChave.set(nome(k), novos[i]);
@@ -251,8 +259,8 @@ async function vetoresDosProdutos(chave, produtos) {
   return chaves.map((k) => vetoresPorChave.get(nome(k)));
 }
 
-/** Vetor de uma pergunta: memória → DynamoDB → OpenAI (gasta 1 do limite do dia). */
-async function vetorDaPergunta(chave, pergunta) {
+/** Vetor de uma pergunta: memória → DynamoDB → Bedrock (gasta 1 do limite do dia). */
+async function vetorDaPergunta(pergunta) {
   const normalizada = normalizar(pergunta);
   const naMemoria = cachePerguntas.get(normalizada);
   if (naMemoria) return naMemoria;
@@ -263,7 +271,7 @@ async function vetorDaPergunta(chave, pergunta) {
 
   if (!vetor) {
     if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
-    [vetor] = await gerarVetores(chave, [pergunta]);
+    [vetor] = await gerarVetores([pergunta]);
     const expiraEm = Math.floor(Date.now() / 1000) + DIAS_PERGUNTA_GUARDADA * 86400;
     await dynamo
       .send(new PutCommand({ TableName: process.env.TABELA_BUSCA, Item: { ...k, vetor: vetorParaBinario(vetor), expiraEm } }))
@@ -275,9 +283,9 @@ async function vetorDaPergunta(chave, pergunta) {
   return vetor;
 }
 
-async function buscarPorSignificado(chave, produtos, pergunta) {
+async function buscarPorSignificado(produtos, pergunta) {
   // os dois em paralelo: vetores do catálogo e vetor da pergunta
-  const [vetoresProdutos, vetor] = await Promise.all([vetoresDosProdutos(chave, produtos), vetorDaPergunta(chave, pergunta)]);
+  const [vetoresProdutos, vetor] = await Promise.all([vetoresDosProdutos(produtos), vetorDaPergunta(pergunta)]);
   if (!vetor) return null;
   catalogo.vetores = vetoresProdutos;
 
@@ -302,16 +310,13 @@ export const handler = async (evento) => {
     return resposta(400, { erro: "A busca precisa ter de 2 a 100 caracteres." });
   }
 
-  // catálogo e chave em paralelo: na primeira chamada, um não espera o outro
-  const [{ produtos }, chave] = await Promise.all([carregarCatalogo(), lerChave()]);
+  const { produtos } = await carregarCatalogo();
 
-  if (chave) {
-    try {
-      const resultados = await buscarPorSignificado(chave, produtos, pergunta);
-      if (resultados) return resposta(200, { modo: "semantica", resultados });
-    } catch (erro) {
-      console.error(`Busca semântica falhou (${erro.message}): usando a busca por palavras.`);
-    }
+  try {
+    const resultados = await buscarPorSignificado(produtos, pergunta);
+    if (resultados) return resposta(200, { modo: "semantica", resultados });
+  } catch (erro) {
+    console.error(`Busca semântica falhou (${erro.name}: ${erro.message}): usando a busca por palavras.`);
   }
   return resposta(200, { modo: "palavras", resultados: buscarPorPalavras(produtos, pergunta) });
 };

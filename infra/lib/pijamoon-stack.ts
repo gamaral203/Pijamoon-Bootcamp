@@ -193,7 +193,7 @@ export class PijamoonStack extends cdk.Stack {
     // Extra: mensagem personalizada com o Bedrock, segundo consumidor do evento.
     const mensagens = new ServicoMensagens(this, 'Mensagens', { api, barramento, authorizer });
 
-    // Busca semântica no catálogo, com embeddings da OpenAI.
+    // Busca semântica no catálogo, com embeddings do Titan v2 (Bedrock).
     new ServicoBusca(this, 'Busca', { api, tabelaProdutos });
 
     // Assistente de compras com RAG: Knowledge Base do Bedrock (catálogo +

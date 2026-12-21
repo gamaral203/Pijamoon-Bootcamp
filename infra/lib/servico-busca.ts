@@ -5,11 +5,9 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { funcaoNode } from './funcao';
+import { MODELO_EMBEDDING } from './servico-assistente';
 
-/** Onde fica a chave da OpenAI (SecureString no SSM Parameter Store, criada à mão). */
-export const PARAMETRO_CHAVE_OPENAI = '/pijamoon/openai-api-key';
-
-/** Buscas por dia na OpenAI, no máximo. Acima disso, busca comum por palavras. */
+/** Buscas novas por dia no Bedrock, no máximo. Acima disso, busca comum por palavras. */
 export const LIMITE_DIARIO_BUSCAS = 500;
 
 export interface ServicoBuscaProps {
@@ -19,14 +17,13 @@ export interface ServicoBuscaProps {
 }
 
 /**
- * Busca semântica (GET /api/products/search?q=...), com embeddings da OpenAI.
+ * Busca semântica (GET /api/products/search?q=...), com embeddings do Amazon
+ * Titan v2 no Bedrock, o mesmo modelo que a Knowledge Base da consultora usa.
  *
- * A chave da OpenAI fica no SSM Parameter Store como SecureString, criada uma
- * vez à mão pela CLI (o CloudFormation não cria SecureString, e assim a chave
- * nunca passa pelo código nem pelo GitHub). O nível padrão do Parameter Store
- * é grátis. Só a Lambda de busca pode ler o parâmetro.
+ * Sem chave para guardar: a Lambda chama o Bedrock com a própria permissão
+ * (IAM), na mesma região, e só pode usar esse modelo.
  *
- * Rota aberta, como o catálogo: a proteção dos créditos é o throttling da API,
+ * Rota aberta, como o catálogo: a proteção do custo é o throttling da API,
  * o cache de perguntas e o limite diário.
  */
 export class ServicoBusca extends Construct {
@@ -35,7 +32,8 @@ export class ServicoBusca extends Construct {
   constructor(escopo: Construct, id: string, props: ServicoBuscaProps) {
     super(escopo, id);
 
-    // Só o contador diário de buscas (PK = CONTADOR#<dia>), que expira por TTL.
+    // Contador diário (PK = CONTADOR#<dia>, expira por TTL) e o cache de
+    // vetores dos produtos e das perguntas.
     this.tabela = new dynamodb.TableV2(this, 'TabelaBusca', {
       partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
@@ -46,24 +44,25 @@ export class ServicoBusca extends Construct {
 
     const funcao = funcaoNode(this, 'FuncaoBusca', {
       pasta: 'busca',
-      descricao: 'Busca semântica no catálogo com embeddings da OpenAI (GET /api/products/search)',
+      descricao: 'Busca semântica no catálogo com embeddings do Titan v2 (GET /api/products/search)',
       timeout: cdk.Duration.seconds(10),
+      // mais memória = mais CPU: a Lambda acorda mais rápido na primeira busca
+      memoriaMb: 512,
       ambiente: {
         TABELA_PRODUTOS: props.tabelaProdutos.tableName,
         TABELA_BUSCA: this.tabela.tableName,
-        PARAMETRO_CHAVE: PARAMETRO_CHAVE_OPENAI,
+        MODELO_EMBEDDING,
         LIMITE_DIARIO: String(LIMITE_DIARIO_BUSCAS),
       },
     });
 
     props.tabelaProdutos.grantReadData(funcao);
     this.tabela.grantReadWriteData(funcao);
-    // Menor privilégio: ler só este parâmetro. A chave de criptografia é a
-    // gerenciada da AWS (aws/ssm), que já permite descriptografar via SSM.
+    // Menor privilégio: só gerar embeddings com o Titan v2.
     funcao.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ['ssm:GetParameter'],
-        resources: [cdk.Stack.of(this).formatArn({ service: 'ssm', resource: 'parameter', resourceName: PARAMETRO_CHAVE_OPENAI.slice(1) })],
+        actions: ['bedrock:InvokeModel'],
+        resources: [`arn:aws:bedrock:${cdk.Stack.of(this).region}::foundation-model/${MODELO_EMBEDDING}`],
       }),
     );
 
