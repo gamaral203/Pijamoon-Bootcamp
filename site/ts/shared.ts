@@ -392,7 +392,9 @@ let cabecalhoLigado = false;
 
 /** Link para a página de um produto, a partir da raiz do site. */
 function linkDoProduto(produto: Produto, raiz: string = ""): string {
-  return `${raiz}produto/index.html?id=${encodeURIComponent(produto.id)}`;
+  // página estática de cada produto (gerada por scripts/gerar-geo.mjs): o
+  // mesmo endereço que buscadores e assistentes de IA encontram no sitemap
+  return `${raiz}produto/${encodeURIComponent(produto.id)}.html`;
 }
 
 /** Categorias presentes no catálogo, sem repetir, em ordem alfabética. */

@@ -1,0 +1,25 @@
+# Pijamoon
+
+> Loja online de pijamas. Preços em reais (BRL). Todos os pijamas nos tamanhos P, M, G, GG.
+
+Este arquivo é gerado a partir do catálogo da loja (scripts/gerar-geo.mjs). Cada produto tem uma página com dados estruturados (schema.org Product e Offer).
+
+## Produtos
+
+- [Camisola Limonada](https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html): Camisola de alcinha rosa com estampa de limões, fresquinha e leve. Camisola. R$ 79,90. Tamanhos P, M, G, GG.
+- [Pijama Canela Aconchego](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-canela-aconchego.html): Regata e short canelados em caramelo, com acabamento cru. Americano. R$ 94,90. Tamanhos P, M, G, GG.
+- [Pijama Estrelas de Xadrez](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-estrelas-xadrez.html): Conjunto de alcinha e short em xadrez azul lavanda com estrelinhas rosa, leve como uma noite de céu limpo. Alcinha. R$ 89,90. Tamanhos P, M, G, GG.
+- [Pijama Jardim Encantado](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-jardim-encantado.html): Camiseta manga curta e calça comprida com estampa de florzinhas coloridas. Calça. R$ 119,90. Tamanhos P, M, G, GG.
+- [Pijama Laço de Lua](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-laco-de-lua.html): Camisa de botão e short com estampa de laçinhos pretos sobre fundo claro. Camisa. R$ 109,90. Tamanhos P, M, G, GG.
+- [Pijama Poá dos Sonhos](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-poa-dos-sonhos.html): Regata e short lilás de poá branco, com detalhes em rosa. Alcinha. R$ 89,90. Tamanhos P, M, G, GG.
+- [Pijama Ursinho Dorminhoco](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-ursinho-dorminhoco.html): Alcinha e short em xadrez rosê com ursinhos, viés branco e cordão na cintura. Alcinha. R$ 89,90. Tamanhos P, M, G, GG.
+- [Pijama Lacinhos de Coração](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-lacinhos-de-coracao.html): Alcinha e short branquinhos com estampa de lacinhos e corações rosa, com barra de babado. Alcinha. R$ 89,90. Tamanhos P, M, G, GG.
+- [Pijama Ursinho de Inverno](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-ursinho-de-inverno.html): Camisa de botão manga curta e calça comprida em xadrez rosê com ursinhos, com vivo branco nas barras. Calça. R$ 119,90. Tamanhos P, M, G, GG.
+- [Pijama Margaridas da Noite](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-margaridas-da-noite.html): Camisa de botão e calça comprida azul-marinho com margaridas brancas e botões de flor rosa. Calça. R$ 119,90. Tamanhos P, M, G, GG.
+- [Pijama Nuvem de Coração](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-nuvem-de-coracao.html): Camisa de botão e short rosa com nuvens azuis e corações, com vivo pink nas barras. Camisa. R$ 109,90. Tamanhos P, M, G, GG.
+
+## Páginas
+
+- [Vitrine](https://dd63n35ax2yh8.cloudfront.net/index.html): todos os pijamas, com busca por significado ("algo fresquinho pro verão").
+- [Como fiz](https://dd63n35ax2yh8.cloudfront.net/como-fiz/index.html): como a loja foi construída na AWS.
+- [Sitemap](https://dd63n35ax2yh8.cloudfront.net/sitemap.xml)

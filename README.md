@@ -25,7 +25,7 @@ O projeto foi entregue em 03/12/2026 e avaliado como entrega de referência, com
 | --- | --- | --- |
 | 1 | Sem cabeçalhos de segurança no CloudFront; caminho inexistente devolve o XML `403` do S3 | Política de cabeçalhos no CloudFront (HSTS, CSP sem `unsafe-inline` nos scripts, `nosniff`, bloqueio de iframe, `Referrer-Policy`) e página `404.html` da loja. **Pronto no código, mas desligado:** a conta da academia voltou a bloquear o CloudFront (ver [Limitações](#limitações-conhecidas)). Liga com `cloudfrontLiberado: true` no `cdk.json`. |
 | 2 | Token do Cognito no `localStorage` e login com `USER_PASSWORD_AUTH` | Login com **SRP** (`USER_SRP_AUTH`): a senha não sai do navegador. O refresh token fica num **cookie `HttpOnly`**, que o JavaScript não lê, e o ID token só na memória da página. `USER_PASSWORD_AUTH` foi desligado no app client. [Detalhes](#sessão-segura-ajuste-de-dezembro). |
-| 3 | Busca semântica lenta na primeira chamada (4,7 s) | Os vetores dos produtos são calculados **uma vez** e guardados no DynamoDB; Lambda nova só lê. A pergunta repetida também vem do cache. Catálogo e chave são lidos em paralelo. |
+| 3 | Busca semântica lenta na primeira chamada (4,7 s) | **Parcial.** Os vetores dos produtos são calculados uma vez e guardados no DynamoDB, a pergunta repetida vem do cache e catálogo e chave são lidos em paralelo. Medido em 21/12/2026: 0,6 s para pergunta repetida e 1,0 s para pergunta nova; mas a **primeira chamada depois de dias parada ainda levou 4,9 s** (Lambda acordando, com pergunta nova). Ver [Limitações](#limitações-conhecidas). |
 | 4 | Sem testes do front | **18 testes de navegador** com Playwright (vitrine, filtros, busca inteligente, foto no hover, tema, gaveta do celular, produto, sacola, 404, acessibilidade com axe e login com SRP), rodando no CI a cada pull request. |
 | 5 | README não diz onde a IA ajudou nem lista limitações | Seções [Como a IA foi usada](#como-a-ia-foi-usada) e [Limitações conhecidas](#limitações-conhecidas). |
 
@@ -406,7 +406,7 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 - **Sem banco vetorial:** com uma dezena de produtos, os vetores cabem no DynamoDB e na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
 - **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está no texto do catálogo (`infra/dados/produtos.json`); para melhorar um resultado, melhora-se o texto, como foi feito com o campo "indicado para".
 - **Chave protegida:** a chave da OpenAI fica no SSM Parameter Store, criptografada (nível grátis), e só a Lambda de busca consegue lê-la. Ela nunca passa pelo código, pelo GitHub nem pelo site.
-- **Primeira busca rápida:** antes, a Lambda recém-criada calculava os vetores de todos os produtos na hora (4,7 s medidos pelo avaliador). Agora ela lê os vetores já prontos, e a pergunta repetida também vem do cache (por 30 dias).
+- **Vetores guardados:** antes, toda Lambda recém-criada calculava os vetores de todos os produtos na hora. Agora ela lê os vetores já prontos no DynamoDB (só produto com texto novo é recalculado), e a pergunta repetida também vem do cache, por 30 dias. Medido em 21/12/2026: 0,6 s com a pergunta em cache e 1,0 s com pergunta nova.
 - **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
 - **A loja nunca quebra por causa da busca:** sem chave, com a OpenAI fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
 - **Calibrada com buscas reais:** os números do corte e do bônus vieram de buscas medidas na loja, e os testes automatizados usam o catálogo de verdade.
@@ -553,6 +553,7 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
 - **Sem domínio próprio:** a loja usa o endereço do CloudFront, que mudaria se a distribuição fosse recriada.
 - **Pagamento simulado:** o checkout cria o pedido, mas não cobra.
 - **Busca semântica depende da OpenAI:** sem chave, fora do ar ou passado o limite do dia, volta para a busca por palavras. A troca para o Bedrock está no plano do Desafio 2.
+- **A primeira busca depois de muito tempo parada ainda é lenta** (4,9 s em 21/12/2026: 0,4 s para a Lambda acordar e 3,8 s de execução, que inclui ler a chave, os vetores e calcular o vetor da pergunta na OpenAI; o log ainda não separa quanto foi cada parte). Guardar os vetores dos produtos tirou o recálculo do catálogo, mas não esse custo. Caminhos possíveis: embeddings do Bedrock, na mesma região da AWS (plano do Desafio 2), ou manter a Lambda acordada com uma chamada agendada.
 - **Cadastro ainda envia a senha ao Cognito** (é assim que ele cria o verificador do SRP), por HTTPS, direto do navegador.
 - **Sem testes de carga** além do teste de throttling; o limite de 2 req/s é de propósito, para custo.
 - **Um só ambiente** (não há dev/prod separados), por custo e escopo do desafio.

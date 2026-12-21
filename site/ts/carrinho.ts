@@ -103,11 +103,11 @@
 
         return `
           <div class="carrinho-item" data-id="${produto.id}" data-tamanho="${item.tamanho}">
-            <a href="${RAIZ}produto/index.html?id=${encodeURIComponent(produto.id)}" class="carrinho-item-imagem">
+            <a href="${linkDoProduto(produto, RAIZ)}" class="carrinho-item-imagem">
               <img src="${RAIZ}${produto.imagem}" alt="${produto.nome}">
             </a>
             <div class="carrinho-item-info">
-              <a href="${RAIZ}produto/index.html?id=${encodeURIComponent(produto.id)}" class="carrinho-item-nome">${produto.nome}</a>
+              <a href="${linkDoProduto(produto, RAIZ)}" class="carrinho-item-nome">${produto.nome}</a>
               <span class="carrinho-item-tamanho">Tamanho: ${item.tamanho}</span>
               <span class="carrinho-item-preco-unit">${formatarPreco(produto.preco)} cada</span>
             </div>

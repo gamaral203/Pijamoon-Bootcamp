@@ -15,11 +15,11 @@ test.describe("Produto e sacola", () => {
     expect(erros).toEqual([]);
   });
 
-  test("a página fixa com JSON-LD mostra o mesmo produto e o JSON-LD bate com o catálogo", async ({ page }) => {
+  test("a página estática (com JavaScript) mostra o mesmo produto", async ({ page }) => {
     await page.goto(`/produto/${produto.id}.html`);
     await expect(page.locator("#detalheNome")).toHaveText(produto.nome);
 
-    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+    const jsonLd = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!);
     expect(jsonLd.name).toBe(produto.nome);
     expect(jsonLd.offers.price).toBe(produto.preco.toFixed(2));
     expect(jsonLd.offers.priceCurrency).toBe("BRL");

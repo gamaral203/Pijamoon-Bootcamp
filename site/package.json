@@ -4,9 +4,10 @@
   "private": true,
   "description": "Front headless da loja Pijamoon (site estático)",
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/gerar-geo.mjs --conferir && tsc",
     "watch": "tsc --watch",
-    "test:front": "playwright test"
+    "test:front": "playwright test",
+    "gerar:geo": "node scripts/gerar-geo.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

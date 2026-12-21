@@ -14,7 +14,14 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camisola de alcinha",
+      "cor": "rosa",
+      "estampa": "limões",
+      "manga": "alcinha",
+      "usoIndicado": "noites quentes"
+    }
   },
   {
     "id": "pijama-canela-aconchego",
@@ -31,7 +38,16 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "regata e short",
+      "cor": "caramelo",
+      "estampa": "lisa",
+      "manga": "regata",
+      "comprimento": "short",
+      "detalhes": "tecido canelado, acabamento cru",
+      "usoIndicado": "noites quentes"
+    }
   },
   {
     "id": "pijama-estrelas-xadrez",
@@ -48,7 +64,14 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "blusa de alcinha e short",
+      "cor": "azul lavanda",
+      "estampa": "xadrez com estrelinhas rosa",
+      "manga": "alcinha",
+      "comprimento": "short"
+    }
   },
   {
     "id": "pijama-jardim-encantado",
@@ -65,7 +88,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camiseta e calça comprida",
+      "cor": "branco",
+      "estampa": "florzinhas coloridas",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "usoIndicado": "noites frias"
+    }
   },
   {
     "id": "pijama-laco-de-lua",
@@ -82,7 +113,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camisa de botão e short",
+      "cor": "fundo claro",
+      "estampa": "laçinhos pretos",
+      "manga": "manga curta",
+      "comprimento": "short",
+      "detalhes": "vivo preto nas barras"
+    }
   },
   {
     "id": "pijama-poa-dos-sonhos",
@@ -99,7 +138,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "regata e short",
+      "cor": "lilás",
+      "estampa": "poá branco",
+      "manga": "regata",
+      "comprimento": "short",
+      "detalhes": "detalhes em rosa"
+    }
   },
   {
     "id": "pijama-ursinho-dorminhoco",
@@ -116,7 +163,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "blusa de alcinha e short",
+      "cor": "rosê",
+      "estampa": "xadrez com ursinhos",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "detalhes": "viés branco e cordão na cintura"
+    }
   },
   {
     "id": "pijama-lacinhos-de-coracao",
@@ -132,7 +187,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "blusa de alcinha e short",
+      "cor": "branco",
+      "estampa": "lacinhos e corações rosa",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "detalhes": "barra de babado"
+    }
   },
   {
     "id": "pijama-ursinho-de-inverno",
@@ -149,7 +212,16 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camisa de botão e calça comprida",
+      "cor": "rosê",
+      "estampa": "xadrez com ursinhos",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "detalhes": "vivo branco nas barras",
+      "usoIndicado": "noites frias"
+    }
   },
   {
     "id": "pijama-margaridas-da-noite",
@@ -166,7 +238,15 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camisa de botão e calça comprida",
+      "cor": "azul-marinho",
+      "estampa": "margaridas brancas",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "detalhes": "botões de flor rosa"
+    }
   },
   {
     "id": "pijama-nuvem-de-coracao",
@@ -183,6 +263,14 @@
       "M",
       "G",
       "GG"
-    ]
+    ],
+    "atributos": {
+      "pecas": "camisa de botão e short",
+      "cor": "rosa",
+      "estampa": "nuvens azuis e corações",
+      "manga": "manga curta",
+      "comprimento": "short",
+      "detalhes": "vivo pink nas barras"
+    }
   }
 ]
