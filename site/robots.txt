@@ -20,3 +20,6 @@ Disallow: /carrinho/
 Disallow: /checkout/
 Disallow: /pedidos/
 Disallow: /login/
+
+# Lista das páginas que vale a pena ler (gerada a partir do catálogo).
+Sitemap: https://dd63n35ax2yh8.cloudfront.net/sitemap.xml

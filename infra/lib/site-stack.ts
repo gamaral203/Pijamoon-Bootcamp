@@ -29,7 +29,7 @@ const PREFIXO = 'site';
 export const LIMITE_DISJUNTOR_BYTES_POR_MINUTO = 100 * 1024 * 1024;
 
 /** Arquivos de site/ que não vão para o ar: código-fonte, testes e configuração. */
-const FORA_DO_SITE = ['ts', 'testes', 'node_modules', 'dist', 'package.json', 'package-lock.json', 'tsconfig.json', 'playwright.config.*', 'test-results', 'playwright-report', '*.map'];
+const FORA_DO_SITE = ['ts', 'testes', 'node_modules', 'dist', 'package.json', 'package-lock.json', 'tsconfig.json', 'playwright.config.*', 'scripts', 'test-results', 'playwright-report', '*.map'];
 
 /**
  * Por quanto tempo o navegador e o CloudFront podem reaproveitar um arquivo

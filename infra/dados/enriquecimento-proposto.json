@@ -1,0 +1,200 @@
+{
+  "gerado": "2026-12-21",
+  "modelo": "amazon.nova-lite-v1:0",
+  "tokens": {
+    "entrada": 30259,
+    "saida": 1296
+  },
+  "aviso": "Proposta do Bedrock para revisão humana. Só os atributos aprovados entram em produtos.json (campo atributos).",
+  "produtos": {
+    "camisola-limonada": {
+      "estampa": "limões",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao"
+      },
+      "duvidas": "",
+      "cor": "rosa",
+      "pecas": "camisola de alcinha",
+      "manga": "alcinha",
+      "comprimento": "curta",
+      "usoIndicado": "noites quentes"
+    },
+    "pijama-canela-aconchego": {
+      "estampa": "canelado",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao",
+        "duvidas": ""
+      },
+      "cor": "caramelo",
+      "pecas": "regata e short",
+      "manga": "regata",
+      "comprimento": "short",
+      "usoIndicado": "noites quentes"
+    },
+    "pijama-estrelas-xadrez": {
+      "estampa": "xadrez com estrelinhas rosa",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao"
+      },
+      "duvidas": "",
+      "cor": "azul lavanda e rosa",
+      "pecas": "camisa de alcinha e short",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "usoIndicado": "noites quentes"
+    },
+    "pijama-jardim-encantado": {
+      "estampa": "florzinhas coloridas",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao"
+      },
+      "duvidas": "",
+      "cor": "branco",
+      "pecas": "camisa de botão e calça comprida",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "usoIndicado": "noites mais frias"
+    },
+    "pijama-laco-de-lua": {
+      "estampa": "laçinhos pretos",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "",
+        "duvidas": ""
+      },
+      "cor": "fundo claro com estampa preta",
+      "pecas": "camisa de botão e short",
+      "manga": "manga curta",
+      "comprimento": "short",
+      "usoIndicado": ""
+    },
+    "pijama-poa-dos-sonhos": {
+      "estampa": "poa branco",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao"
+      },
+      "duvidas": "",
+      "cor": "lilas",
+      "pecas": "regata e short",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "usoIndicado": "cochilo de tarde"
+    },
+    "pijama-ursinho-dorminhoco": {
+      "estampa": "xadrez com ursinhos",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "",
+        "duvidas": "uso indicado"
+      },
+      "cor": "rosê",
+      "pecas": "camisa de alcinha e short",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "usoIndicado": ""
+    },
+    "pijama-lacinhos-de-coracao": {
+      "estampa": "lacinhos e corações",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "",
+        "fontes": ""
+      },
+      "duvidas": "",
+      "cor": "branco e rosa",
+      "pecas": "camisa de alcinha e short",
+      "manga": "alcinha",
+      "comprimento": "short",
+      "usoIndicado": ""
+    },
+    "pijama-ursinho-de-inverno": {
+      "estampa": "ursinhos",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "descricao"
+      },
+      "duvidas": "",
+      "cor": "xadrez rosê",
+      "pecas": "camisa de botão manga curta e calça comprida",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "usoIndicado": "noites frias"
+    },
+    "pijama-margaridas-da-noite": {
+      "estampa": "margaridas brancas e botões de flor rosa",
+      "fontes": {
+        "pecas": "descricao",
+        "cor": "descricao",
+        "estampa": "descricao",
+        "manga": "foto",
+        "comprimento": "descricao",
+        "usoIndicado": "",
+        "duvidas": ""
+      },
+      "duvidas": "",
+      "cor": "azul-marinho",
+      "pecas": "camisa de botão e calça comprida",
+      "manga": "manga curta",
+      "comprimento": "calça comprida",
+      "usoIndicado": ""
+    },
+    "pijama-nuvem-de-coracao": {
+      "estampa": "nuvens azuis e corações",
+      "fontes": {
+        "pecas": "ambas",
+        "cor": "ambas",
+        "estampa": "ambas",
+        "manga": "ambas",
+        "comprimento": "ambas",
+        "usoIndicado": "",
+        "duvidas": ""
+      },
+      "cor": "rosa",
+      "pecas": "camisa de botão e short",
+      "manga": "sem manga",
+      "comprimento": "short",
+      "usoIndicado": ""
+    }
+  }
+}
