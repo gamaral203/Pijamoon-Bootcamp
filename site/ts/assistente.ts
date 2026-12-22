@@ -178,7 +178,11 @@
       card.className = "assistente-produto";
       card.href = linkDoProduto(p, "/");
       const foto = document.createElement("img");
-      foto.src = `/${p.imagem}`;
+      // miniatura nítida (gerada por scripts/gerar-miniaturas.mjs); sem ela, a foto grande
+      foto.src = `/${p.imagem.replace(/^img\/produtos\//, "img/produtos/mini/")}`;
+      foto.addEventListener("error", () => (foto.src = `/${p.imagem}`), { once: true });
+      foto.width = 72;
+      foto.height = 108;
       foto.alt = "";
       foto.loading = "lazy";
       const texto = document.createElement("span");

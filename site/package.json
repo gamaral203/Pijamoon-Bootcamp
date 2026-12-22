@@ -7,7 +7,8 @@
     "build": "node scripts/gerar-geo.mjs --conferir && tsc",
     "watch": "tsc --watch",
     "test:front": "playwright test",
-    "gerar:geo": "node scripts/gerar-geo.mjs"
+    "gerar:geo": "node scripts/gerar-geo.mjs",
+    "gerar:miniaturas": "node scripts/gerar-miniaturas.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
