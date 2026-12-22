@@ -128,7 +128,9 @@ test.describe("Consultora virtual: fotos dos pijamas citados", () => {
     await expect(cards.nth(0)).toContainText("Pijama Poá dos Sonhos");
     await expect(cards.nth(0)).toContainText("R$ 89,90");
     await expect(cards.nth(0)).toHaveAttribute("href", "/produto/pijama-poa-dos-sonhos.html");
-    await expect(cards.nth(1).locator("img")).toHaveAttribute("src", /^\/img\/.+/);
+    // a miniatura nítida, e não a foto grande de 900×1350
+    await expect(cards.nth(1).locator("img")).toHaveAttribute("src", /^\/img\/produtos\/mini\/.+\.jpg$/);
+    expect(await cards.nth(1).locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(240);
 
     // a conversa salva redesenha os cards ao trocar de página
     await page.goto("/como-fiz/index.html");

@@ -3202,10 +3202,11 @@ body.menu-aberto .cabecalho-nav {
   transition: border-color 0.2s var(--suave), transform 0.2s var(--suave);
 }
 .assistente-produto:hover { border-color: var(--cor-borda-forte); transform: translateY(-1px); }
+/* 2:3, a proporção das fotos: nada é cortado */
 .assistente-produto img {
   flex: none;
-  width: 64px;
-  height: 80px;
+  width: 72px;
+  height: 108px;
   object-fit: cover;
   border-radius: var(--raio-p);
   background: var(--cor-imagem);
