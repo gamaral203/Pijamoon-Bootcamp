@@ -26,7 +26,11 @@ jest.mock(
 );
 jest.mock(
   '@aws-sdk/client-bedrock-runtime',
-  () => ({ BedrockRuntimeClient: jest.fn(() => ({ send: enviarBedrock })), InvokeModelCommand: jest.fn((e) => e) }),
+  () => ({
+    BedrockRuntimeClient: jest.fn(() => ({ send: enviarBedrock })),
+    InvokeModelCommand: jest.fn((e) => e),
+    ConverseCommand: jest.fn((e) => ({ converse: true, ...e })),
+  }),
   { virtual: true },
 );
 
@@ -47,8 +51,25 @@ const VETOR: Record<string, number[]> = {
 };
 const vetorDaPergunta = (texto: string) => (/ver[aã]o|calor|fresc/i.test(texto) ? [1, 0, 0] : /inverno|frio/i.test(texto) ? [0, 0, 1] : [0.3, 0.3, 0.3]);
 
-/** Os textos que foram ao Bedrock, na ordem. */
-const textosEnviados = () => enviarBedrock.mock.calls.map(([c]: any) => JSON.parse(c.body).inputText);
+/**
+ * Nova Pro falso: lê a pergunta do pedido e escolhe como o de verdade faria
+ * (verão → peças curtas, inverno → calça). Os testes trocam a resposta quando
+ * precisam.
+ */
+const escolhaDaNova = jest.fn();
+const escolhaPadrao = (pergunta: string) =>
+  /ver[aã]o|calor|fresc/i.test(pergunta)
+    ? { caracteristica: '', algum_produto_tem: true, ids: ['camisola-limonada', 'pijama-canela'] }
+    : /inverno|frio/i.test(pergunta)
+      ? { caracteristica: '', algum_produto_tem: true, ids: ['pijama-estrelas'] }
+      : { caracteristica: pergunta, algum_produto_tem: false, ids: [] };
+const respostaDaNova = (input: any) => ({ output: { message: { content: [{ toolUse: { name: 'resultado', input } }] } } });
+
+/** As chamadas ao Titan (vetores) e ao Nova (escolha), separadas. */
+const chamadasTitan = () => enviarBedrock.mock.calls.map(([c]: any) => c).filter((c: any) => !c.converse);
+const chamadasNova = () => enviarBedrock.mock.calls.map(([c]: any) => c).filter((c: any) => c.converse);
+/** Os textos que foram ao Titan, na ordem. */
+const textosEnviados = () => chamadasTitan().map((c: any) => JSON.parse(c.body).inputText);
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 let busca: any;
@@ -85,8 +106,13 @@ beforeEach(() => {
     contador.total += 1;
     return {};
   });
+  escolhaDaNova.mockReset().mockImplementation(escolhaPadrao);
   // Titan v2 falso: um texto por chamada, resposta em bytes (como o SDK devolve)
   enviarBedrock.mockReset().mockImplementation(async (c: any) => {
+    if (c.converse) {
+      const pergunta = /Busca: "(.*)"/.exec(c.messages[0].content[0].text)![1];
+      return respostaDaNova(await escolhaDaNova(pergunta));
+    }
     const { inputText } = JSON.parse(c.body);
     const produto = PRODUTOS.find((p) => inputText.startsWith(p.nome));
     const embedding = produto ? VETOR[produto.id] : vetorDaPergunta(inputText);
@@ -111,8 +137,9 @@ describe('Lambda da busca', () => {
     await corpo('algo fresquinho pro verão');
     await corpo('Algo fresquinho pro VERÃO'); // mesma pergunta normalizada
     await corpo('pijama para o frio');
-    // 3 produtos (uma chamada cada) + 2 perguntas diferentes
-    expect(enviarBedrock).toHaveBeenCalledTimes(5);
+    // Titan: 3 produtos (uma chamada cada) + 2 perguntas diferentes; Nova: 2 escolhas
+    expect(chamadasTitan()).toHaveLength(5);
+    expect(chamadasNova()).toHaveLength(2);
     expect(contador.total).toBe(2);
   });
 
@@ -137,9 +164,10 @@ describe('Lambda da busca', () => {
     expect(resultados[0].id).toBe('pijama-estrelas');
   });
 
-  test('vetores e perguntas ficam guardados: uma Lambda nova não volta ao Bedrock', async () => {
-    await corpo('algo fresquinho pro verão'); // 1ª Lambda: calcula produtos + pergunta
-    expect(enviarBedrock).toHaveBeenCalledTimes(4);
+  test('vetores e resultados ficam guardados: uma Lambda nova não volta ao Bedrock', async () => {
+    await corpo('algo fresquinho pro verão'); // 1ª Lambda: calcula produtos + pergunta e pergunta ao Nova
+    expect(chamadasTitan()).toHaveLength(4);
+    expect(chamadasNova()).toHaveLength(1);
 
     carregarLambda(); // "cold start": memória zerada, mas a tabela continua
     enviarBedrock.mockClear();
@@ -156,13 +184,89 @@ describe('Lambda da busca', () => {
     enviarBedrock.mockClear();
     PRODUTOS[1].descricao = 'Regata e short canelados, agora em algodão.';
     try {
-      await corpo('verão');
-      const textos = textosEnviados();
-      expect(textos).toHaveLength(1);
-      expect(textos[0]).toContain('Pijama Canela Aconchego');
+      await corpo('calor'); // pergunta nova: vetor da pergunta + só o produto alterado
+      const deProdutos = textosEnviados().filter((t: string) => PRODUTOS.some((p) => t.startsWith(p.nome)));
+      expect(deProdutos).toHaveLength(1);
+      expect(deProdutos[0]).toContain('Pijama Canela Aconchego');
     } finally {
       PRODUTOS[1].descricao = 'Regata e short canelados.';
     }
+  });
+
+  test('quem escolhe é o Nova Pro: a ordem e a lista são as dele', async () => {
+    escolhaDaNova.mockImplementation(() => ({ caracteristica: '', algum_produto_tem: true, ids: ['pijama-canela', 'camisola-limonada'] }));
+    const { modo, resultados } = await corpo('algo pra passar o dia em casa');
+    expect(modo).toBe('semantica');
+    expect(resultados.map((r: any) => r.id)).toEqual(['pijama-canela', 'camisola-limonada']);
+    expect(chamadasNova()[0].modelId).toBe('amazon.nova-pro-v1:0');
+  });
+
+  test('a escolha do Nova é conferida: sem id inventado nem repetido', async () => {
+    escolhaDaNova.mockImplementation(() => ({ caracteristica: '', algum_produto_tem: true, ids: ['pijama-estrelas', 'pijama-que-nao-existe', 'pijama-estrelas'] }));
+    expect((await corpo('algo fofo')).resultados.map((r: any) => r.id)).toEqual(['pijama-estrelas']);
+  });
+
+  test('quando o próprio Nova diz que nenhum produto tem a característica, a lista vem vazia', async () => {
+    // "seda": o Nova sugeriu um id, mas disse que nenhuma ficha cita seda
+    escolhaDaNova.mockImplementation(() => ({ caracteristica: 'seda', algum_produto_tem: false, ids: ['camisola-limonada'] }));
+    expect(await corpo('pijama de seda')).toEqual({ modo: 'semantica', resultados: [] });
+  });
+
+  test('se o Nova falhar, a resposta vem dos embeddings, e não fica guardada', async () => {
+    escolhaDaNova.mockRejectedValue(Object.assign(new Error('lento'), { name: 'ThrottlingException' }));
+    const { modo, resultados } = await corpo('algo fresquinho pro verão');
+    expect(modo).toBe('semantica');
+    expect(resultados[0].id).toBe('camisola-limonada');
+
+    escolhaDaNova.mockImplementation(escolhaPadrao); // o Nova voltou
+    await corpo('algo fresquinho pro verão');
+    expect(chamadasNova()).toHaveLength(2); // tentou de novo: o plano B não foi guardado
+  });
+
+  test('resposta do Nova sem a lista também cai para os embeddings', async () => {
+    enviarBedrock.mockImplementationOnce(async () => ({ output: { message: { content: [{ text: 'Acho que a camisola.' }] } } }));
+    const { resultados } = await corpo('inverno');
+    expect(resultados[0].id).toBe('pijama-estrelas');
+  });
+
+  test('mudou a ficha de um produto, o resultado guardado deixa de valer', async () => {
+    await corpo('inverno');
+    const atributos = (PRODUTOS[2] as any).atributos;
+    (PRODUTOS[2] as any).atributos = { manga: 'manga longa' };
+    try {
+      carregarLambda();
+      await corpo('inverno');
+      expect(chamadasNova()).toHaveLength(2);
+    } finally {
+      (PRODUTOS[2] as any).atributos = atributos;
+    }
+  });
+
+  test('o pedido ao Nova: fichas completas em ordem, resposta obrigatória pela ferramenta, sem criatividade', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const selecao = require('../../backend/busca/selecao.mjs');
+    const pedido = selecao.montarPedido(
+      [
+        { id: 'b', nome: 'B', atributos: { pecas: 'camisola', cor: 'rosa', comprimento: 'curto' }, indicadoPara: 'calor' },
+        { id: 'a', nome: 'A', atributos: { manga: 'regata' } },
+      ],
+      'algo fresco',
+    );
+    const texto = pedido.messages[0].content[0].text;
+    expect(texto).toContain('Busca: "algo fresco"');
+    expect(texto.indexOf('a: A.')).toBeLessThan(texto.indexOf('b: B.'));
+    expect(texto).toContain('Peças: camisola. Manga: -. Comprimento: curto. Cor: rosa.');
+    expect(texto).toContain('Indicado para: calor.');
+    expect(pedido.toolConfig.toolChoice).toEqual({ tool: { name: 'resultado' } });
+    expect(pedido.inferenceConfig.temperature).toBe(0);
+  });
+
+  test('a escolha nunca passa de 4 produtos', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const selecao = require('../../backend/busca/selecao.mjs');
+    const produtos = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id }));
+    const resposta = respostaDaNova({ caracteristica: 'short', algum_produto_tem: true, ids: ['a', 'b', 'c', 'd', 'e', 'f'] });
+    expect(selecao.lerEscolha(resposta, produtos)).toEqual(['a', 'b', 'c', 'd']);
   });
 
   test('vetor guardado como binário volta igual (Float32)', () => {
@@ -173,7 +277,7 @@ describe('Lambda da busca', () => {
 
   test('chama o Titan v2 com 1024 dimensões e vetor normalizado', async () => {
     await corpo('verão');
-    const [comando] = enviarBedrock.mock.calls[0];
+    const [comando] = chamadasTitan();
     expect(comando.modelId).toBe('amazon.titan-embed-text-v2:0');
     expect(JSON.parse(comando.body)).toMatchObject({ dimensions: 1024, normalize: true });
   });
@@ -267,18 +371,21 @@ describe('infra da busca', () => {
     expect(rota.Properties.AuthorizationType ?? 'NONE').toBe('NONE');
   });
 
-  test('a Lambda de busca só pode gerar embeddings com o Titan v2, e não lê mais o SSM', () => {
+  test('a Lambda de busca só pode usar o Titan v2 e o Nova Pro, e não lê mais o SSM', () => {
     const policies = template.findResources('AWS::IAM::Policy', { Properties: { PolicyName: Match.stringLikeRegexp('FuncaoBusca') } });
     const declaracoes = Object.values(policies).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
     const bedrock = declaracoes.find((d: any) => d.Action === 'bedrock:InvokeModel');
+    expect(bedrock.Resource).toHaveLength(2);
     expect(JSON.stringify(bedrock.Resource)).toContain('foundation-model/amazon.titan-embed-text-v2:0');
+    expect(JSON.stringify(bedrock.Resource)).toContain('foundation-model/amazon.nova-pro-v1:0');
     expect(JSON.stringify(declaracoes)).not.toContain('ssm:');
   });
 
-  test('a Lambda de busca tem 512 MB (acorda mais rápido)', () => {
+  test('a Lambda de busca tem 512 MB (acorda mais rápido) e no máximo 200 buscas novas por dia', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Description: Match.stringLikeRegexp('Titan v2'),
       MemorySize: 512,
+      Environment: { Variables: Match.objectLike({ MODELO_SELECAO: 'amazon.nova-pro-v1:0', LIMITE_DIARIO: '200' }) },
     });
   });
 });

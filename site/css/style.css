@@ -3383,7 +3383,9 @@ body.menu-aberto .cabecalho-nav {
 }
 .painel-busca-card-nome { font-size: 0.85rem; line-height: 1.3; }
 .painel-busca-card-preco { font-weight: 600; font-size: 0.95rem; }
-.painel-busca-vazio { grid-column: 1 / -1; margin: 0.5rem 0; color: var(--cor-texto-suave); }
+/* aviso no lugar dos cards: a lista deixa de ser a fileira de colunas */
+.painel-busca-lista.com-aviso { display: block; }
+.painel-busca-vazio { margin: 0.5rem 0; color: var(--cor-texto-suave); }
 
 /* Celular: barra em cima e pílula embaixo, com o X no canto */
 @media (max-width: 900px) {

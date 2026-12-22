@@ -25,7 +25,7 @@ O projeto foi entregue em 03/12/2026 e avaliado como entrega de referência, com
 | --- | --- | --- |
 | 1 | Sem cabeçalhos de segurança no CloudFront; caminho inexistente devolve o XML `403` do S3 | Política de cabeçalhos no CloudFront (HSTS, CSP sem `unsafe-inline` nos scripts, `nosniff`, bloqueio de iframe, `Referrer-Policy`) e página `404.html` da loja. **Pronto no código, mas desligado:** a conta da academia voltou a bloquear o CloudFront (ver [Limitações](#limitações-conhecidas)). Liga com `cloudfrontLiberado: true` no `cdk.json`. |
 | 2 | Token do Cognito no `localStorage` e login com `USER_PASSWORD_AUTH` | Login com **SRP** (`USER_SRP_AUTH`): a senha não sai do navegador. O refresh token fica num **cookie `HttpOnly`**, que o JavaScript não lê, e o ID token só na memória da página. `USER_PASSWORD_AUTH` foi desligado no app client. [Detalhes](#sessão-segura-ajuste-de-dezembro). |
-| 3 | Busca semântica lenta na primeira chamada (4,7 s) | Os vetores dos produtos são calculados uma vez e guardados no DynamoDB, e a pergunta repetida vem do cache (0,6 s repetida e 1,0 s nova, em 21/12/2026). A primeira chamada depois de dias parada ainda levava 4,9 s; por isso a busca **trocou a OpenAI pelo Titan v2 do Bedrock**: sem ler chave no SSM e sem ir à internet, na mesma região da Lambda. A Lambda subiu para 512 MB (acorda mais rápido) e o site espera 400 ms, em vez de 700, antes de buscar. **Medido no ar em 21/12/2026, logo depois do deploy: primeira chamada 1,9 s** (Lambda fria + vetores dos 11 produtos calculados pela primeira vez; na Lambda, 0,2 s para acordar e 0,7 s de execução), **pergunta nova 0,6–1,0 s e repetida 0,4 s**. |
+| 3 | Busca semântica lenta na primeira chamada (4,7 s) | Os vetores dos produtos são calculados uma vez e guardados no DynamoDB, e a pergunta repetida vem do cache (0,6 s repetida e 1,0 s nova, em 21/12/2026). A primeira chamada depois de dias parada ainda levava 4,9 s; por isso a busca **trocou a OpenAI pelo Titan v2 do Bedrock**: sem ler chave no SSM e sem ir à internet, na mesma região da Lambda. A Lambda subiu para 512 MB (acorda mais rápido) e o site espera 400 ms, em vez de 700, antes de buscar. **Medido no ar em 21/12/2026, logo depois do deploy: primeira chamada 1,9 s** (Lambda fria + vetores dos 11 produtos calculados pela primeira vez; na Lambda, 0,2 s para acordar e 0,7 s de execução), **pergunta nova 0,6–1,0 s e repetida 0,4 s**. Depois, para acertar perguntas informais ("algo fresco" voltava vazio), a busca ganhou uma segunda etapa com o Nova Pro: a pergunta nova passou a levar ~1–1,5 s, e a repetida continua vindo do cache. |
 | 4 | Sem testes do front | **18 testes de navegador** com Playwright (vitrine, filtros, busca inteligente, foto no hover, tema, gaveta do celular, produto, sacola, 404, acessibilidade com axe e login com SRP), rodando no CI a cada pull request. |
 | 5 | README não diz onde a IA ajudou nem lista limitações | Seções [Como a IA foi usada](#como-a-ia-foi-usada) e [Limitações conhecidas](#limitações-conhecidas). |
 
@@ -38,7 +38,7 @@ O avaliador também pediu uma **demonstração ao vivo do pedido de ponta a pont
 O desenho mostra a arquitetura no ar, conferida na Etapa 9 e atualizada a cada extra. O arquivo editável está em [`docs/arquitetura.drawio`](docs/arquitetura.drawio) e abre no [draw.io](https://app.diagrams.net) ou na extensão *Draw.io Integration* do VS Code.
 
 - **Site:** CloudFront na frente de um S3 privado (OAC), com páginas estáticas de produto para GEO (sitemap e `llms.txt`) e o disjuntor de custo (veja as [decisões de arquitetura](#decisões-de-arquitetura)).
-- **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica, checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho. O login usa SRP e a sessão fica em cookie HttpOnly.
+- **Back-end:** API Gateway com throttling e login com Amazon Cognito; serviços de catálogo e busca semântica (Nova Pro + Titan v2 no Bedrock), checkout orientado a eventos (EventBridge, SQS e DLQ), pedidos, mensagens com Amazon Bedrock e carrinho. O login usa SRP e a sessão fica em cookie HttpOnly.
 - **Consultora virtual (RAG):** a Lambda do assistente busca trechos na Knowledge Base do Bedrock (vetores no S3 Vectors, gerados pelo Titan v2 a partir do catálogo e das políticas) e responde com o Nova Pro, com cota diária no DynamoDB.
 - **Operação:** alarmes do CloudWatch, alerta de custo no AWS Budgets e deploy contínuo pelo GitHub Actions.
 
@@ -130,7 +130,7 @@ Com o site dentro da franquia gratuita do CloudFront, quase todo o custo são os
 
 O limite começou em 5 por segundo e baixou para 2 depois desta conta: US$ 18,58 ficava perto demais do teto, ainda mais com um throttling aproximado. Com 2 por segundo, mesmo um ataque contínuo fica abaixo da metade do limite, e o alerta de 25% (US$ 5) avisa bem antes.
 
-**Busca semântica com teto.** Cada pergunta nova vira vetor no Amazon Titan Text Embeddings v2 (Bedrock), que custa US$ 0,00002 por mil tokens: uma pergunta de 10 palavras custa uma fração de milésimo de centavo. A Lambda e a tabela do cache cobram por uso. Mesmo assim, a rota passa pelo throttling da API, perguntas repetidas ficam em cache e há um limite de **500 perguntas novas por dia**.
+**Busca semântica com teto.** Cada pergunta nova passa pelo Amazon Nova Pro, que lê as fichas dos 11 produtos (~1.700 tokens de entrada: US$ 0,0008 por mil; ~80 de saída: US$ 0,0032 por mil), e vira vetor no Titan Text Embeddings v2 (fração de milésimo de centavo): cerca de **US$ 0,0017 por pergunta nova**. Perguntas repetidas vêm do cache (30 dias) e não custam nada. A rota passa pelo throttling da API, e há um limite de **200 perguntas novas por dia**: no pior caso, ~US$ 10 por mês, dentro do Budget. Passado o limite, a busca comum por palavras responde.
 
 **Bedrock com teto.** Cada mensagem custa cerca de US$ 0,00003 (Amazon Nova Micro: US$ 0,035 por milhão de tokens de entrada e US$ 0,14 por milhão de saída). Mas alguém criando pedidos sem parar chegaria a uns US$ 150 no mês. Por isso há um limite de **200 mensagens por dia**, com um contador atômico no DynamoDB. Passou disso, vai uma mensagem padrão sem chamar o modelo, e o pior caso fica em cerca de US$ 0,20 por mês.
 
@@ -319,6 +319,7 @@ aws sqs start-message-move-task --source-arn <ARN da DLQ> --destination-arn <ARN
 - [x] Proteger o custo (cache, throttling e limite diário)
 - [x] Calibrar a sensibilidade com buscas reais na loja
 - [x] Desafio 2: trocar a OpenAI pelo Titan v2 do Bedrock (sem chave para guardar, mais rápido na primeira busca) e recalibrar
+- [x] Desafio 2: o Nova Pro escolhe os produtos lendo as fichas ("algo fresco" voltava vazio só com embeddings); os embeddings viram o plano B
 
 Detalhes e resultados em [✨ Destaque: busca semântica](#-destaque-busca-semântica).
 
@@ -380,27 +381,36 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 </p>
 
 > [!TIP]
-> Na vitrine, o cliente busca **do jeito que fala**. A busca procura o **significado** da pergunta, e não só as palavras: "algo fresquinho pro verão" encontra a camisola de alcinha, mesmo sem nenhuma palavra em comum com o nome dela.
+> Na vitrine, o cliente busca **do jeito que fala**. A busca procura o **significado** da pergunta, e não só as palavras: "algo fresco" encontra a camisola de alcinha e os pijamas de short, mesmo sem nenhuma palavra em comum com o nome deles.
 
 | 🔎 O cliente digita | 🛍️ A loja encontra | 💡 Por quê |
 | --- | --- | --- |
-| "algo fresquinho pro verão" | **Camisola Limonada** | "fresquinha e leve, perfeita pras noites mais quentes" |
-| "pijama para o frio" | **Ursinho de Inverno**, **Jardim Encantado** e **Margaridas da Noite** | os três de calça comprida |
-| "estampa de flores" | **Pijama Jardim Encantado** | "estampa de florzinhas coloridas" |
-| "presente pra namorada" | **Nuvem de Coração**, **Lacinhos de Coração** e **Poá dos Sonhos** | estampas de coração e tons românticos |
-| "quero dormir de calça" | **Margaridas da Noite**, **Jardim Encantado** e **Ursinho de Inverno** | a ficha técnica diz "calça comprida" |
+| "algo fresco" | **Camisola Limonada**, **Canela Aconchego**, **Estrelas Xadrez** e **Lacinhos de Coração** | peças curtas, "indicado para: calor, verão" |
+| "pijama para o frio" | **Jardim Encantado**, **Margaridas da Noite** e **Ursinho de Inverno** | os três de calça comprida |
+| "estampa de flores" | **Jardim Encantado** e **Margaridas da Noite** | "florzinhas coloridas" e "margaridas brancas" |
+| "presente pra namorada" | **Lacinhos de Coração**, **Poá dos Sonhos**, **Laço de Lua** e **Nuvem de Coração** | os que a ficha indica para presente |
+| "camisola" | **Camisola Limonada** | a única camisola do catálogo |
 | "manga longa" | nada | nenhum pijama do catálogo tem manga longa, e a busca não inventa |
-| "algo clássico e elegante" | **Pijama Laço de Lua** | "um clássico atemporal pra dormir com estilo" |
+| "pijama de seda" | nada | nenhuma ficha cita seda |
 
-<sub>Resultados medidos com o catálogo de verdade e o Titan v2, em 21/12/2026.</sub>
+<sub>Resultados medidos com o catálogo de verdade, o Nova Pro e o Titan v2, em 21/12/2026. Das 16 perguntas de teste, a busca acertou as 16.</sub>
 
 <details>
 <summary><b>Como funciona</b></summary>
 
-1. Cada produto (nome, categoria, descrição, "indicado para" e a ficha técnica: peças, manga, comprimento, cor e estampa) vira um **vetor**: uma lista de números que representa o significado do texto, como um ponto num "mapa de significados". Isso é feito uma vez e guardado no DynamoDB (e na memória da Lambda). Só um produto com texto novo é recalculado.
-2. A pergunta do cliente também vira vetor, com o **Amazon Titan Text Embeddings v2** no Bedrock (1024 números), o mesmo modelo que a base de conhecimento da consultora usa.
-3. A nota de cada produto é **híbrida**: a **similaridade de cosseno** entre os vetores (o significado) mais um bônus pelas palavras da pergunta que aparecem no produto. Com uma palavra só ("calor"), as notas de significado ficam muito próximas, e o bônus decide; em frases sem palavra em comum, decide o significado.
-4. A API devolve só os produtos com pelo menos 80% da nota do melhor (e acima de um mínimo), e o site rola até a vitrine para mostrar.
+A busca tem **duas etapas no Bedrock**, que rodam ao mesmo tempo:
+
+1. **O Amazon Nova Pro escolhe** ([`backend/busca/selecao.mjs`](backend/busca/selecao.mjs)). Ele recebe a pergunta e a ficha de cada produto (peças, manga, comprimento, cor, estampa e "indicado para") e devolve os ids que atendem, no máximo 4, do mais para o menos adequado. A resposta vem por uma ferramenta obrigatória (*tool use*), com temperatura 0, em três campos:
+   - `caracteristica`: o que a busca pede de concreto ("seda", "manga", "calça"), ou vazio se a busca é vaga;
+   - `algum_produto_tem`: se alguma ficha tem essa característica escrita;
+   - `ids`: os produtos escolhidos.
+
+   Obrigar o modelo a responder os dois primeiros campos **antes** da lista é o que o impede de inventar: quando ele mesmo diz que nenhum produto tem a característica, o código devolve a lista vazia, mesmo que ele tenha sugerido ids. O código também descarta id que não existe no catálogo e id repetido.
+2. **Os embeddings do Titan v2 são o plano B.** Cada produto vira um **vetor** (uma lista de 1024 números que representa o significado do texto, como um ponto num "mapa de significados"), calculado uma vez e guardado no DynamoDB; a pergunta também vira vetor, e a nota de cada produto é **híbrida**: a **similaridade de cosseno** mais um bônus pelas palavras da pergunta que aparecem no produto. Se o Nova falhar ou passar de 5 s, a resposta vem daqui: os produtos com pelo menos 80% da nota do melhor (e acima de um mínimo).
+
+O resultado escolhido pelo Nova fica guardado 30 dias (a chave junta a pergunta, o modelo e as fichas do catálogo: mudou uma ficha, a busca pergunta de novo). O site mostra os produtos na ordem que a API devolveu.
+
+**As regras que o Nova recebe** (o texto completo está em [`selecao.mjs`](backend/busca/selecao.mjs)): usar só as fichas, sem inventar; é melhor devolver 1 produto certo, ou nenhum, do que vários duvidosos; se a busca pede uma característica concreta, conferir o campo da ficha (exemplo no próprio pedido: "pijama de veludo" → nada); fresco, leve, calor e verão pedem peças curtas, e quentinho, frio e inverno pedem calça; busca por tipo de peça traz só essa peça; as fichas não dizem para quem é o pijama, então "masculino" ou "infantil" não têm resultado; pedidos vagos (presente, fofo) aceitam até 4.
 
 </details>
 
@@ -409,15 +419,17 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 
 - **Sem banco vetorial:** com uma dezena de produtos, os vetores cabem no DynamoDB e na memória da Lambda. Um serviço dedicado (como o OpenSearch Serverless) custaria centenas de dólares por mês.
 - **Sem treinamento:** o modelo já vem treinado. O "conhecimento" da busca está no texto do catálogo (`infra/dados/produtos.json`); para melhorar um resultado, melhora-se o texto, como foi feito com o campo "indicado para".
-- **Sem chave para guardar:** a Lambda chama o Bedrock com a própria permissão (IAM), e só pode usar o Titan v2. Antes, com a OpenAI, havia uma chave no SSM Parameter Store, e a primeira busca perdia tempo lendo a chave e indo à internet.
-- **Vetores guardados:** antes, toda Lambda recém-criada calculava os vetores de todos os produtos na hora. Agora ela lê os vetores já prontos no DynamoDB (só produto com texto novo é recalculado), e a pergunta repetida também vem do cache, por 30 dias. Medido em 21/12/2026: 0,6 s com a pergunta em cache e 1,0 s com pergunta nova.
-- **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 500 buscas por dia. Na AWS, o custo fica praticamente zero.
-- **A loja nunca quebra por causa da busca:** com o Bedrock fora do ar ou passado o limite do dia, a API responde com a busca comum por palavras.
+- **Por que um modelo de linguagem, e não só embeddings:** embeddings medem o quanto um texto é *parecido* com outro, não se ele *atende* à pergunta. Só com eles, "algo fresco" voltava vazio (todas as notas abaixo do mínimo), "algo quentinho" trazia um pijama de short e "pijama de seda" trazia pijamas comuns. Um modelo que lê a ficha campo a campo resolve esses casos.
+- **Por que o Nova Pro, e não o Lite ou o Micro:** os três foram testados com as mesmas 16 perguntas. O Micro errou a maioria; o Lite errou metade das buscas específicas (inventou produtos para "manga longa" e trouxe 4 para "camisola"); o Pro errou 3, e com a etapa "característica + algum produto tem" acertou as 16. Custa ~10 vezes o Lite, mas com cache e limite diário o pior caso fica em ~US$ 10 por mês.
+- **Sem chave para guardar:** a Lambda chama o Bedrock com a própria permissão (IAM), e só pode usar o Titan v2 e o Nova Pro. Antes, com a OpenAI, havia uma chave no SSM Parameter Store, e a primeira busca perdia tempo lendo a chave e indo à internet.
+- **Vetores e resultados guardados:** a Lambda lê os vetores dos produtos já prontos no DynamoDB (só produto com texto novo é recalculado), e a pergunta repetida vem pronta do cache, por 30 dias, sem chamar o Bedrock. A pergunta nova leva ~1–1,5 s (o Nova lendo as fichas: 0,5–1,2 s nos testes).
+- **Custo sob controle:** throttling da API, cache de perguntas repetidas e limite de 200 perguntas novas por dia (~US$ 0,0017 cada).
+- **A loja nunca quebra por causa da busca:** Nova fora do ar → embeddings; Bedrock todo fora do ar ou passado o limite do dia → busca comum por palavras.
 - **Calibrada com buscas reais:** os números do corte vieram de 20 perguntas medidas com o catálogo e o Titan v2. As notas do Titan ficam mais espalhadas que as da OpenAI, então a folga virou proporcional (80% do melhor) e o mínimo é 0,18. Os testes automatizados usam essas notas e o catálogo de verdade.
 
 </details>
 
-**No site:** ao clicar na busca, um painel desce do topo (inspirado na busca da Natura). A barra vai para o centro e se completa sozinha com exemplos ("estou buscando por pijama de ursinho"), mostrando o que dá para buscar; ao lado fica a pílula da consultora virtual; embaixo, os pijamas filtrados pelo nome enquanto se digita. A busca inteligente entra ao apertar **Enter**, ou sozinha quando o filtro por nome não acha nada. Quem prefere menos movimento (ajuste do sistema) vê os exemplos parados.
+**No site:** ao clicar na busca, um painel desce do topo (inspirado na busca da Natura). A barra vai para o centro e se completa sozinha com exemplos ("estou buscando por pijama de ursinho"), mostrando o que dá para buscar; ao lado fica a pílula da consultora virtual; embaixo, os pijamas filtrados pelo nome enquanto se digita. Quando nenhum nome bate, o próprio painel chama a busca inteligente depois de uma pausa na digitação e mostra os pijamas que ela achou; se ela não achar nada, sugere outras palavras ou a assistente IA. O painel e a vitrine por trás dele compartilham a mesma chamada à API. Quem prefere menos movimento (ajuste do sistema) vê os exemplos parados.
 
 ### 🤖 Desafio 2: consultora virtual com RAG
 
@@ -585,7 +597,7 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
   - o disjuntor de custo não consegue desligar a distribuição enquanto o bloqueio durar. O alerta do Budgets continua valendo.
 - **Sem domínio próprio:** a loja usa o endereço do CloudFront, que mudaria se a distribuição fosse recriada.
 - **Pagamento simulado:** o checkout cria o pedido, mas não cobra.
-- **Busca semântica com Titan v2 erra em alguns casos:** "pijama de seda" traz pijamas comuns (nenhum é de seda, e o modelo acha todos parecidos com "pijama"), e "noite quente" traz o Margaridas da Noite por causa da palavra "noite" no nome. Para perguntas assim, a consultora virtual responde melhor.
+- **A busca depende das fichas:** o Nova só sabe o que está escrito nelas. O catálogo não diz tecido nem para quem é o pijama, então "pijama de algodão" ou "pijama feminino" voltam vazios. Pedidos vagos ("fofo", "presente") trazem até 4 produtos escolhidos pelo modelo, que podem variar de gosto. Se o Nova falhar, o plano B (só embeddings) volta a errar casos como "algo fresco".
 - **A primeira busca depois de muito tempo parada ainda paga a Lambda acordando**, mas caiu de 4,9 s (OpenAI) para 1,9 s (Titan v2, medido em 21/12/2026). Se ainda incomodar, dá para manter a Lambda acordada com uma chamada agendada.
 - **Cadastro ainda envia a senha ao Cognito** (é assim que ele cria o verificador do SRP), por HTTPS, direto do navegador.
 - **Sem testes de carga** além do teste de throttling; o limite de 2 req/s é de propósito, para custo.

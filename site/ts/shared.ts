@@ -45,6 +45,31 @@ async function carregarProdutos(): Promise<Produto[]> {
   return resposta.json();
 }
 
+/** O que a busca inteligente (GET /api/products/search) devolve. */
+interface RespostaBusca {
+  modo: string;
+  resultados: { id: string }[];
+}
+
+const buscasEmAndamento = new Map<string, Promise<RespostaBusca>>();
+
+/**
+ * Busca inteligente na API. A mesma pergunta feita ao mesmo tempo (o painel
+ * de busca e a vitrine por trás dele) vira UMA chamada só: as duas telas
+ * recebem a mesma promessa. Se falhar, sai do mapa para poder tentar de novo.
+ */
+function buscarNaApi(pergunta: string): Promise<RespostaBusca> {
+  const guardada = buscasEmAndamento.get(pergunta);
+  if (guardada) return guardada;
+  const busca = fetch(`/api/products/search?q=${encodeURIComponent(pergunta)}`).then((resposta) => {
+    if (!resposta.ok) throw new Error(String(resposta.status));
+    return resposta.json() as Promise<RespostaBusca>;
+  });
+  buscasEmAndamento.set(pergunta, busca);
+  busca.catch(() => buscasEmAndamento.delete(pergunta));
+  return busca;
+}
+
 /** Formata um número em Real: 89.9 → "R$ 89,90". */
 function formatarPreco(valor: number): string {
   return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
