@@ -5,10 +5,18 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { funcaoNode } from './funcao';
-import { MODELO_EMBEDDING } from './servico-assistente';
+import { MODELO_CHAT, MODELO_EMBEDDING } from './servico-assistente';
 
-/** Buscas novas por dia no Bedrock, no máximo. Acima disso, busca comum por palavras. */
-export const LIMITE_DIARIO_BUSCAS = 500;
+/** Quem escolhe os produtos na busca: o Nova Pro, o mesmo modelo da consultora. */
+export const MODELO_SELECAO = MODELO_CHAT;
+
+/**
+ * Buscas NOVAS por dia no Bedrock, no máximo (repetidas vêm do cache). Cada uma
+ * custa ~US$ 0,0016 (Nova Pro lendo o catálogo + o vetor da pergunta): no pior
+ * caso, 200 por dia dão ~US$ 10 por mês, dentro do Budget de US$ 20. Acima do
+ * limite, busca comum por palavras.
+ */
+export const LIMITE_DIARIO_BUSCAS = 200;
 
 export interface ServicoBuscaProps {
   readonly api: apigwv2.HttpApi;
@@ -17,11 +25,12 @@ export interface ServicoBuscaProps {
 }
 
 /**
- * Busca semântica (GET /api/products/search?q=...), com embeddings do Amazon
- * Titan v2 no Bedrock, o mesmo modelo que a Knowledge Base da consultora usa.
+ * Busca semântica (GET /api/products/search?q=...) no Bedrock: o Nova Pro lê
+ * as fichas e escolhe os produtos; os embeddings do Titan v2 (o mesmo modelo
+ * da Knowledge Base da consultora) são o plano B se o Nova falhar.
  *
  * Sem chave para guardar: a Lambda chama o Bedrock com a própria permissão
- * (IAM), na mesma região, e só pode usar esse modelo.
+ * (IAM), na mesma região, e só pode usar esses dois modelos.
  *
  * Rota aberta, como o catálogo: a proteção do custo é o throttling da API,
  * o cache de perguntas e o limite diário.
@@ -44,7 +53,7 @@ export class ServicoBusca extends Construct {
 
     const funcao = funcaoNode(this, 'FuncaoBusca', {
       pasta: 'busca',
-      descricao: 'Busca semântica no catálogo com embeddings do Titan v2 (GET /api/products/search)',
+      descricao: 'Busca semântica no catálogo com Nova Pro e embeddings do Titan v2 (GET /api/products/search)',
       timeout: cdk.Duration.seconds(10),
       // mais memória = mais CPU: a Lambda acorda mais rápido na primeira busca
       memoriaMb: 512,
@@ -52,17 +61,20 @@ export class ServicoBusca extends Construct {
         TABELA_PRODUTOS: props.tabelaProdutos.tableName,
         TABELA_BUSCA: this.tabela.tableName,
         MODELO_EMBEDDING,
+        MODELO_SELECAO,
         LIMITE_DIARIO: String(LIMITE_DIARIO_BUSCAS),
       },
     });
 
     props.tabelaProdutos.grantReadData(funcao);
     this.tabela.grantReadWriteData(funcao);
-    // Menor privilégio: só gerar embeddings com o Titan v2.
+    // Menor privilégio: só o Titan v2 (vetores) e o Nova Pro (escolha). O
+    // Converse do SDK usa a mesma permissão bedrock:InvokeModel.
+    const regiao = cdk.Stack.of(this).region;
     funcao.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],
-        resources: [`arn:aws:bedrock:${cdk.Stack.of(this).region}::foundation-model/${MODELO_EMBEDDING}`],
+        resources: [MODELO_EMBEDDING, MODELO_SELECAO].map((m) => `arn:aws:bedrock:${regiao}::foundation-model/${m}`),
       }),
     );
 

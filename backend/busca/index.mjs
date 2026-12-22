@@ -1,6 +1,13 @@
 /**
  * Lambda da busca semântica: GET /api/products/search?q=...
  *
+ * Duas etapas (as duas no Amazon Bedrock):
+ * 1. o Nova Pro lê a ficha dos produtos e escolhe os que atendem à pergunta
+ *    (selecao.mjs). É ele que entende "algo fresco" ou percebe que nenhum
+ *    pijama é de seda;
+ * 2. os embeddings do Titan v2 rodam ao mesmo tempo e são o plano B: se o
+ *    Nova falhar ou demorar, a resposta vem pelo significado (abaixo).
+ *
  * A busca comum procura PALAVRAS ("pijama" acha "pijama"). A semântica
  * procura SIGNIFICADO ("algo fresquinho pro verão" acha a camisola de
  * alcinha), usando embeddings do Amazon Titan v2 (Bedrock): cada texto vira uma lista de
@@ -21,6 +28,8 @@
  *   função (IAM): não há chave para guardar nem chamada pela internet. Antes
  *   (com a OpenAI), a primeira busca levava ~5 s: ler a chave no SSM + ir à
  *   OpenAI pela internet;
+ * - o resultado de cada pergunta fica guardado 30 dias (chave = pergunta +
+ *   modelo + catálogo): pergunta repetida não vai ao Bedrock;
  * - no máximo LIMITE_DIARIO buscas novas por dia no Bedrock (contador no DynamoDB);
  * - Bedrock fora do ar ou limite atingido: busca comum por palavras.
  *   A loja nunca quebra por causa da busca.
@@ -36,7 +45,8 @@ import {
   QueryCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
-import { BedrockRuntimeClient, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
+import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
+import { MODELO_SELECAO, lerEscolha, montarPedido, textoDoCatalogo } from "./selecao.mjs";
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
 const bedrock = new BedrockRuntimeClient();
@@ -44,16 +54,17 @@ const bedrock = new BedrockRuntimeClient();
 export const MODELO = process.env.MODELO_EMBEDDING ?? "amazon.titan-embed-text-v2:0";
 /** Tamanho do vetor do Titan v2 (aceita 256, 512 ou 1024). */
 export const DIMENSOES = 1024;
-export const LIMITE_DIARIO = Number(process.env.LIMITE_DIARIO ?? 500);
+export const LIMITE_DIARIO = Number(process.env.LIMITE_DIARIO ?? 200);
 
 /* ------------------------------------------------------------------ */
 /* Estado em memória (sobrevive entre invocações do mesmo ambiente)    */
 /* ------------------------------------------------------------------ */
 let catalogo = { produtos: null, vetores: null, expiraEm: 0 };
 const cachePerguntas = new Map(); // pergunta normalizada → vetor
+const cacheResultados = new Map(); // chave do resultado → resposta pronta
 const vetoresPorChave = new Map(); // "id|hash do texto" → vetor (não some quando o catálogo recarrega)
 
-/** Por quanto tempo uma pergunta fica guardada no DynamoDB. */
+/** Por quanto tempo uma pergunta (vetor e resultado) fica guardada no DynamoDB. */
 const DIAS_PERGUNTA_GUARDADA = 30;
 
 /** Hash curto de um texto: muda o texto (ou o modelo), muda a chave. */
@@ -259,7 +270,7 @@ async function vetoresDosProdutos(produtos) {
   return chaves.map((k) => vetoresPorChave.get(nome(k)));
 }
 
-/** Vetor de uma pergunta: memória → DynamoDB → Bedrock (gasta 1 do limite do dia). */
+/** Vetor de uma pergunta: memória → DynamoDB → Bedrock (a reserva no limite do dia já foi feita). */
 async function vetorDaPergunta(pergunta) {
   const normalizada = normalizar(pergunta);
   const naMemoria = cachePerguntas.get(normalizada);
@@ -270,7 +281,6 @@ async function vetorDaPergunta(pergunta) {
   let vetor = guardada?.Item ? binarioParaVetor(guardada.Item.vetor) : null;
 
   if (!vetor) {
-    if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
     [vetor] = await gerarVetores([pergunta]);
     const expiraEm = Math.floor(Date.now() / 1000) + DIAS_PERGUNTA_GUARDADA * 86400;
     await dynamo
@@ -286,7 +296,6 @@ async function vetorDaPergunta(pergunta) {
 async function buscarPorSignificado(produtos, pergunta) {
   // os dois em paralelo: vetores do catálogo e vetor da pergunta
   const [vetoresProdutos, vetor] = await Promise.all([vetoresDosProdutos(produtos), vetorDaPergunta(pergunta)]);
-  if (!vetor) return null;
   catalogo.vetores = vetoresProdutos;
 
   // nota híbrida: significado (cosseno) + bônus pelas palavras que aparecem no produto
@@ -296,6 +305,55 @@ async function buscarPorSignificado(produtos, pergunta) {
     return { id: p.id, pontuacao: Math.round(nota * 1000) / 1000 };
   });
   return escolherResultados(pontuados);
+}
+
+/** Etapa 1: o Nova Pro escolhe os produtos (ids já conferidos contra o catálogo). */
+async function escolherComNova(produtos, pergunta) {
+  const r = await bedrock.send(new ConverseCommand({ modelId: MODELO_SELECAO, ...montarPedido(produtos, pergunta) }), {
+    abortSignal: AbortSignal.timeout(5000),
+  });
+  return lerEscolha(r, produtos);
+}
+
+/**
+ * A busca com IA: resultado guardado → senão reserva 1 no limite do dia e roda
+ * as duas etapas em paralelo. Devolve null quando o limite do dia acabou.
+ */
+async function buscarComIA(produtos, pergunta) {
+  const k = { PK: `RESULTADO#${hashDe(normalizar(pergunta))}`, SK: `${MODELO_SELECAO}#${hashDe(textoDoCatalogo(produtos))}` };
+  const nomeCache = `${k.PK}|${k.SK}`;
+  if (cacheResultados.has(nomeCache)) return cacheResultados.get(nomeCache);
+
+  const guardado = await dynamo.send(new GetCommand({ TableName: process.env.TABELA_BUSCA, Key: k })).catch(() => ({}));
+  if (guardado?.Item?.resultados) {
+    const pronto = { modo: "semantica", resultados: guardado.Item.resultados };
+    cacheResultados.set(nomeCache, pronto);
+    return pronto;
+  }
+
+  if (!(await reservarBuscaDoDia())) return null; // limite do dia: cai para palavras
+
+  const [escolha, porSignificado] = await Promise.allSettled([escolherComNova(produtos, pergunta), buscarPorSignificado(produtos, pergunta)]);
+
+  if (escolha.status === "rejected") {
+    // plano B: só os embeddings (não guarda: na próxima vez o Nova tenta de novo)
+    console.error(`Seleção com o Nova falhou (${escolha.reason?.name}: ${escolha.reason?.message}): usando só os embeddings.`);
+    if (porSignificado.status === "rejected") throw porSignificado.reason;
+    return { modo: "semantica", resultados: porSignificado.value };
+  }
+
+  // a nota do significado acompanha cada escolhido, quando os embeddings responderam
+  const notas = new Map(porSignificado.status === "fulfilled" ? porSignificado.value.map((r) => [r.id, r.pontuacao]) : []);
+  const resultados = escolha.value.map((id) => ({ id, ...(notas.has(id) ? { pontuacao: notas.get(id) } : {}) }));
+
+  const expiraEm = Math.floor(Date.now() / 1000) + DIAS_PERGUNTA_GUARDADA * 86400;
+  await dynamo
+    .send(new PutCommand({ TableName: process.env.TABELA_BUSCA, Item: { ...k, resultados, expiraEm } }))
+    .catch((erro) => console.error(`Não consegui guardar o resultado (${erro.name}).`));
+  const pronto = { modo: "semantica", resultados };
+  if (cacheResultados.size >= 200) cacheResultados.delete(cacheResultados.keys().next().value);
+  cacheResultados.set(nomeCache, pronto);
+  return pronto;
 }
 
 const resposta = (statusCode, corpo) => ({
@@ -313,8 +371,8 @@ export const handler = async (evento) => {
   const { produtos } = await carregarCatalogo();
 
   try {
-    const resultados = await buscarPorSignificado(produtos, pergunta);
-    if (resultados) return resposta(200, { modo: "semantica", resultados });
+    const pronto = await buscarComIA(produtos, pergunta);
+    if (pronto) return resposta(200, pronto);
   } catch (erro) {
     console.error(`Busca semântica falhou (${erro.name}: ${erro.message}): usando a busca por palavras.`);
   }

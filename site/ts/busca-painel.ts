@@ -8,6 +8,8 @@
  *   texto digitado, manda esse texto como pergunta).
  * - Logo abaixo, chips de "buscas populares": um clique já faz a busca.
  * - Embaixo, os pijamas da loja, filtrados pelo nome enquanto se digita.
+ *   Nenhum nome bate? Depois de uma pausa na digitação, o painel pergunta à
+ *   busca inteligente e mostra o que ela achou ("algo fresco" → camisola).
  * - Enter faz a busca de sempre (a do cabeçalho): na home, a busca
  *   inteligente; nas outras páginas, leva para a home com ?q=...
  *
@@ -94,30 +96,64 @@
 
   let produtos: Produto[] | null = null;
   let ignorarProximoFoco = false;
+  let buscaAgendada: number | undefined;
   const semAcento = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   /* ------------------------------------------------------------------ */
   /* Vitrine do painel                                                   */
   /* ------------------------------------------------------------------ */
 
+  /** Uma frase no lugar dos cards (procurando, nada achado). */
+  function mostrarAviso(texto: string): void {
+    lista.replaceChildren();
+    lista.classList.add("com-aviso");
+    const aviso = document.createElement("p");
+    aviso.className = "painel-busca-vazio";
+    aviso.textContent = texto;
+    lista.appendChild(aviso);
+  }
+
   function desenharCards(): void {
+    window.clearTimeout(buscaAgendada);
     if (!produtos) return;
-    const termo = semAcento(campo.value.trim());
+    const pergunta = campo.value.trim();
+    const termo = semAcento(pergunta);
     const achados = termo
       ? produtos.filter((p) => semAcento(`${p.nome} ${p.categoria}`).includes(termo))
       : produtos;
 
-    titulo.textContent = termo ? `pijamas com “${campo.value.trim()}”` : "comece pelos mais amados";
-    lista.replaceChildren();
+    titulo.textContent = termo ? `pijamas com “${pergunta}”` : "comece pelos mais amados";
 
-    if (achados.length === 0) {
-      const vazio = document.createElement("p");
-      vazio.className = "painel-busca-vazio";
-      vazio.textContent = "Nenhum nome bate com isso. Aperte Enter para a busca inteligente, que procura pelo significado.";
-      lista.appendChild(vazio);
-      return;
+    if (achados.length > 0) return mostrarProdutos(achados);
+    if (pergunta.length < 3) return mostrarAviso("Continue digitando…");
+
+    // nenhum nome bate: pergunta à busca inteligente depois de uma pausa
+    titulo.textContent = `pijamas para “${pergunta}”`;
+    mostrarAviso("Procurando pelo significado…");
+    buscaAgendada = window.setTimeout(() => void buscarPorSignificado(pergunta), 400);
+  }
+
+  async function buscarPorSignificado(pergunta: string): Promise<void> {
+    try {
+      const { resultados } = await buscarNaApi(pergunta);
+      if (campo.value.trim() !== pergunta || !produtos) return; // a pessoa já digitou outra coisa
+      const porId = new Map(produtos.map((p) => [p.id, p]));
+      const achados = resultados.map((r) => porId.get(r.id)).filter((p): p is Produto => p !== undefined);
+      if (achados.length > 0) return mostrarProdutos(achados);
+      mostrarAviso(
+        botaoIa.hidden
+          ? "Não achei pijamas com isso. Tente outras palavras, como “pijama de calça” ou “estampa de flores”."
+          : "Não achei pijamas com isso. Tente outras palavras ou pergunte à assistente IA, aqui em cima.",
+      );
+    } catch {
+      if (campo.value.trim() !== pergunta) return;
+      mostrarAviso("Não deu para usar a busca inteligente agora. Tente buscar pelo nome do pijama.");
     }
+  }
 
+  function mostrarProdutos(achados: Produto[]): void {
+    lista.replaceChildren();
+    lista.classList.remove("com-aviso");
     for (const p of achados.slice(0, MAXIMO_CARDS)) {
       const card = document.createElement("a");
       card.className = "painel-busca-card";

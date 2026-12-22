@@ -22,7 +22,12 @@ test.describe("Painel de busca", () => {
     expect(erros).toEqual([]);
   });
 
-  test("digitar filtra os cards pelo nome; sem nome parecido, sugere a busca inteligente", async ({ page }) => {
+  test("digitar filtra os cards pelo nome; sem nome parecido, mostra o que a busca inteligente achou", async ({ page }) => {
+    const chamadas: string[] = [];
+    await page.route("**/api/products/search**", (rota) => {
+      chamadas.push(new URL(rota.request().url()).searchParams.get("q")!);
+      return rota.fulfill({ json: { modo: "semantica", resultados: [{ id: "camisola-limonada" }, { id: "pijama-canela-aconchego" }] } });
+    });
     await abrirVitrine(page);
     await page.locator("#busca").click();
 
@@ -32,9 +37,33 @@ test.describe("Painel de busca", () => {
     await expect(page.locator(".painel-busca-titulo")).toHaveText("pijamas com “ursinho”");
     await expect(page.locator(".painel-busca-card").first()).toHaveAttribute("href", /produto\/.+\.html$/);
 
-    await page.locator("#buscaPainel").fill("algo pro verão");
-    await expect(page.locator(".painel-busca-card")).toHaveCount(0);
-    await expect(page.locator(".painel-busca-vazio")).toContainText("Enter");
+    await page.locator("#buscaPainel").fill("algo fresco");
+    await expect(page.locator(".painel-busca-titulo")).toHaveText("pijamas para “algo fresco”");
+    await expect(page.locator(".painel-busca-card-nome")).toHaveText(["Camisola Limonada", "Pijama Canela Aconchego"]);
+    // o painel e a vitrine por trás dele buscaram a mesma coisa: uma chamada só
+    expect(chamadas).toEqual(["algo fresco"]);
+  });
+
+  test("a busca inteligente não achou nada: o aviso ocupa a largura e sugere a assistente", async ({ page }) => {
+    await page.route("**/api/products/search**", (rota) => rota.fulfill({ json: { modo: "semantica", resultados: [] } }));
+    await abrirVitrine(page);
+    await page.locator("#busca").click();
+
+    await page.locator("#buscaPainel").fill("pijama de seda");
+    const aviso = page.locator(".painel-busca-vazio");
+    await expect(aviso).toContainText("Não achei pijamas com isso");
+    await expect(aviso).toContainText("assistente IA");
+    const larguraAviso = (await aviso.boundingBox())!.width;
+    const larguraLista = (await page.locator(".painel-busca-lista").boundingBox())!.width;
+    expect(larguraAviso).toBeGreaterThan(larguraLista * 0.9);
+  });
+
+  test("se a busca inteligente falhar, o painel avisa sem quebrar", async ({ page }) => {
+    await page.route("**/api/products/search**", (rota) => rota.fulfill({ status: 503, json: {} }));
+    await abrirVitrine(page);
+    await page.locator("#busca").click();
+    await page.locator("#buscaPainel").fill("algo estranho");
+    await expect(page.locator(".painel-busca-vazio")).toContainText("Não deu para usar a busca inteligente");
   });
 
   test("Enter fecha o painel e faz a busca inteligente na vitrine", async ({ page }) => {

@@ -343,7 +343,7 @@
   /**
    * Procura pelo SIGNIFICADO, e não pelas palavras: "algo fresquinho pro
    * verão" acha a camisola de alcinha. Quem faz a mágica é a API
-   * (GET /api/products/search, com embeddings do Titan v2 no Bedrock); aqui o site só
+   * (GET /api/products/search: o Nova Pro, no Bedrock, lê as fichas e escolhe); aqui o site só
    * mostra os produtos na ordem que ela devolveu. Se a API não puder usar o
    * Bedrock, ela mesma responde com a busca por palavras (modo "palavras").
    */
@@ -353,9 +353,7 @@
     statusBusca.textContent = "Procurando pelo significado…";
 
     try {
-      const resposta = await fetch(`/api/products/search?q=${encodeURIComponent(pergunta)}`);
-      if (!resposta.ok) throw new Error(String(resposta.status));
-      const { modo, resultados }: { modo: string; resultados: { id: string }[] } = await resposta.json();
+      const { modo, resultados } = await buscarNaApi(pergunta);
 
       // a pessoa continuou digitando enquanto a resposta vinha: ignora a velha
       if (campoBusca.value.trim() !== pergunta) return;
