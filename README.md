@@ -435,6 +435,8 @@ O resultado escolhido pelo Nova fica guardado 30 dias (a chave junta a pergunta,
 
 Um chat em todas as páginas da loja (a pílula **assistente IA Pijamoon**, no canto da tela e no painel de busca) responde dúvidas e recomenda pijamas **usando só o catálogo e as políticas da loja**. É um agente RAG (*Retrieval-Augmented Generation*): antes de responder, ele busca os trechos certos numa base de conhecimento e responde a partir deles.
 
+Quando a resposta cita pijamas, o chat mostra logo abaixo um card de cada um (foto, nome e preço, clicável). Os cards saem dos links que a consultora escreveu, conferidos no catálogo: produto que não existe não vira card.
+
 ```
 documentos (S3) ──ingestão──▶ Knowledge Base do Bedrock ──Titan v2──▶ vetores no S3 Vectors
 cliente ─▶ POST /api/assistente ─▶ Lambda ─▶ Retrieve (6 trechos mais parecidos)
