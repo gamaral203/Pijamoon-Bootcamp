@@ -14,9 +14,18 @@ on:
   push:
     branches: [main]
     # Mudança só em documentação não muda nada na AWS: não precisa de deploy.
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
+    # Mas nem todo .md é documentação: o prompt da consultora
+    # (backend/assistente/prompt-sistema.md) e os documentos da base de
+    # conhecimento (infra/conhecimento/) vão para a AWS. Antes, com só
+    # "paths-ignore: **.md", um merge que mudava apenas o prompt não fazia
+    # deploy (aconteceu no PR #41).
+    # A ordem importa: cada linha vale sobre as de cima.
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "backend/**"
+      - "infra/conhecimento/**"
   # Botão "Run workflow" na aba Actions, para implantar à mão quando precisar.
   workflow_dispatch:
 
