@@ -150,11 +150,71 @@
     elemento.append(document.createTextNode(limpo.slice(posicao)));
   }
 
+  /** O catálogo, buscado uma vez só e só quando a consultora cita um produto. */
+  let catalogoDoChat: Promise<Produto[]> | null = null;
+  const MAXIMO_PRODUTOS_NA_RESPOSTA = 3;
+
+  /**
+   * Os produtos que a resposta citou, pelo link (…/produto/<id>.html), na
+   * ordem em que aparecem e sem repetir. Só o que a consultora recomendou de
+   * fato vira card: nada é inventado aqui.
+   */
+  function produtosCitados(texto: string): string[] {
+    const ids = Array.from(texto.matchAll(/\/produto\/([a-z0-9-]+)\.html/g), (achado) => achado[1]);
+    return [...new Set(ids)].slice(0, MAXIMO_PRODUTOS_NA_RESPOSTA);
+  }
+
+  /** Cards com foto, nome e preço dos produtos citados, logo abaixo da resposta. */
+  async function desenharProdutos(ids: string[], espaco: HTMLElement): Promise<void> {
+    catalogoDoChat ??= carregarProdutos().catch(() => {
+      catalogoDoChat = null; // tenta de novo na próxima resposta
+      return [];
+    });
+    const porId = new Map((await catalogoDoChat).map((p) => [p.id, p]));
+    for (const id of ids) {
+      const p = porId.get(id);
+      if (!p) continue;
+      const card = document.createElement("a");
+      card.className = "assistente-produto";
+      card.href = linkDoProduto(p, "/");
+      const foto = document.createElement("img");
+      foto.src = `/${p.imagem}`;
+      foto.alt = "";
+      foto.loading = "lazy";
+      const texto = document.createElement("span");
+      texto.className = "assistente-produto-texto";
+      const nome = document.createElement("span");
+      nome.className = "assistente-produto-nome";
+      nome.textContent = p.nome;
+      const preco = document.createElement("span");
+      preco.className = "assistente-produto-preco";
+      preco.textContent = formatarPreco(p.preco);
+      const ver = document.createElement("span");
+      ver.className = "assistente-produto-ver";
+      ver.textContent = "ver o pijama";
+      texto.append(nome, preco, ver);
+      card.append(foto, texto);
+      espaco.appendChild(card);
+    }
+    if (espaco.childElementCount === 0) espaco.remove();
+    lista.scrollTop = lista.scrollHeight;
+  }
+
   function desenharMensagem(m: MensagemChat): HTMLElement {
     const bolha = document.createElement("p");
     bolha.className = `assistente-msg assistente-msg-${m.papel}`;
     preencherTexto(bolha, m.texto);
     lista.appendChild(bolha);
+
+    // resposta que cita pijamas: os cards entram logo abaixo dela
+    const ids = m.papel === "assistente" ? produtosCitados(m.texto) : [];
+    if (ids.length > 0) {
+      const espaco = document.createElement("div");
+      espaco.className = "assistente-produtos";
+      lista.appendChild(espaco);
+      void desenharProdutos(ids, espaco);
+    }
+
     lista.scrollTop = lista.scrollHeight;
     return bolha;
   }

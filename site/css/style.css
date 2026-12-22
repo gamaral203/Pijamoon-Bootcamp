@@ -3181,6 +3181,43 @@ body.menu-aberto .cabecalho-nav {
   color: var(--cor-texto-forte);
   border-bottom-left-radius: 4px;
 }
+/* Pijamas citados na resposta: foto, nome e preço, clicáveis */
+.assistente-produtos {
+  align-self: flex-start;
+  width: 88%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.assistente-produto {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  background: var(--cor-superficie);
+  color: var(--cor-texto-forte);
+  text-decoration: none;
+  transition: border-color 0.2s var(--suave), transform 0.2s var(--suave);
+}
+.assistente-produto:hover { border-color: var(--cor-borda-forte); transform: translateY(-1px); }
+.assistente-produto img {
+  flex: none;
+  width: 64px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: var(--raio-p);
+  background: var(--cor-imagem);
+}
+.assistente-produto-texto { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.assistente-produto-nome { font-size: 0.88rem; line-height: 1.3; }
+.assistente-produto-preco { font-weight: 600; font-size: 0.92rem; }
+.assistente-produto-ver { font-size: 0.8rem; color: var(--cor-texto-suave); text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) {
+  .assistente-produto { transition: none; }
+}
+
 .assistente-msg-cliente {
   align-self: flex-end;
   background: var(--cor-primaria);

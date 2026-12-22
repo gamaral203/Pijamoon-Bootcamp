@@ -107,3 +107,33 @@ test.describe("Consultora virtual", () => {
     await expect(page.locator(".assistente-botao")).toBeFocused();
   });
 });
+
+test.describe("Consultora virtual: fotos dos pijamas citados", () => {
+  test("a resposta que cita pijamas mostra foto, nome e preço; id que não existe é ignorado", async ({ page }) => {
+    const erros = vigiarErros(page);
+    const resposta =
+      "Opções até R$ 90: [Pijama Poá dos Sonhos](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-poa-dos-sonhos.html), " +
+      "[Camisola Limonada](https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html) e " +
+      "[um que não existe](https://dd63n35ax2yh8.cloudfront.net/produto/pijama-inventado.html). " +
+      "De novo o Poá: https://dd63n35ax2yh8.cloudfront.net/produto/pijama-poa-dos-sonhos.html";
+    await page.route("**/api/assistente", (rota) => rota.fulfill({ json: { resposta, fontes: [] } }));
+    await abrirVitrine(page);
+
+    await page.locator(".assistente-botao").click();
+    await page.locator("#assistenteCampo").fill("presente até 90 reais");
+    await page.locator("#assistenteCampo").press("Enter");
+
+    const cards = page.locator(".assistente-produto");
+    await expect(cards).toHaveCount(2); // sem repetir e sem o inventado
+    await expect(cards.nth(0)).toContainText("Pijama Poá dos Sonhos");
+    await expect(cards.nth(0)).toContainText("R$ 89,90");
+    await expect(cards.nth(0)).toHaveAttribute("href", "/produto/pijama-poa-dos-sonhos.html");
+    await expect(cards.nth(1).locator("img")).toHaveAttribute("src", /^\/img\/.+/);
+
+    // a conversa salva redesenha os cards ao trocar de página
+    await page.goto("/como-fiz/index.html");
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-produto")).toHaveCount(2);
+    expect(erros).toEqual([]);
+  });
+});
