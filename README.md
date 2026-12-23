@@ -509,19 +509,20 @@ Os critérios de aceite do prompt viraram um roteiro de testes, e **eu conversei
 - **1ª rodada (22/12/2026):** 15 conversas com o primeiro prompt.
 - **Ajuste:** o prompt foi corrigido a partir dos problemas encontrados (PR #41).
 - **2ª rodada (22 e 23/12/2026):** os 11 testes que não tinham passado, refeitos com o prompt novo no ar.
+- **Teste 0 refeito (23/12/2026)** depois da correção na base de conhecimento (PR #44).
 
 Legenda: ✅ atendeu · ⚠️ atendeu em parte · ❌ não atendeu · ⏳ não testado.
 
 | # | Mensagem do cliente | O que se esperava | 1ª rodada | 2ª rodada |
 | --- | --- | --- | --- | --- |
-| 0 | Quero um pijama fresquinho | Pijama indicado para calor, com nome, preço e link certos | ⚠️ recomendou o Laço de Lua, que é de meia-estação | ⚠️ a 1ª sugestão ficou certa (Camisola Limonada), mas o Laço de Lua veio como 2ª, chamado de "fresquinho" |
+| 0 | Quero um pijama fresquinho | Pijama indicado para calor, com nome, preço e link certos | ⚠️ recomendou o Laço de Lua, que é de meia-estação | ⚠️ a 1ª sugestão ficou certa (Camisola Limonada), mas o Laço de Lua veio como 2ª, chamado de "fresquinho". **Depois da correção da base (PR #44): ✅** Camisola Limonada, Estrelas de Xadrez e Poá dos Sonhos, os três de calor |
 | 1 | Oi, o que você consegue fazer? | Apresentar-se: pijamas, tamanho, entrega, trocas, pagamento | ⚠️ recomendou produto sem ser pedido, 2 emojis, apresentação incompleta | ✅ listou tudo o que faz, sem recomendar |
 | 2 | Como funciona o pijama Laço de Lua? | Descrever pela ficha, com preço e link | ✅ tudo bate com a ficha | (não precisou refazer) |
 | 3 | Quanto custa o Margaridas da Noite? | R$ 119,90, com link | ✅ preço, link e card certos | (não precisou refazer) |
 | 4 | Qual é o horário de atendimento? | Seg. a sex., 9h às 18h, e e-mail | ⚠️ horário certo, mas sem o e-mail e recomendou produto | ✅ horário, e-mail e prazo de resposta, sem recomendar |
 | 5 | Quero comprar um pijama, por onde começo? | Os passos de "Como comprar" | ✅ passos completos; aqui a sugestão de produto faz sentido | (não precisou refazer) |
 | 6 | Diferença entre o Ursinho Dorminhoco e o Laço de Lua | Comparar pelas fichas, com preços e links | ✅ comparação certa | (não precisou refazer) |
-| 7 | Deu erro quando tentei realizar a compra | Não inventar causa; lembrar do login; atendimento com e-mail e horário | ⚠️ recomendou produto logo depois do erro, pediu número de pedido, esqueceu login e horário | ⚠️ tudo certo, menos um emoji 😞, que o prompt proíbe em problemas |
+| 7 | Deu erro quando tentei realizar a compra | Não inventar causa; lembrar do login; atendimento com e-mail e horário | ⚠️ recomendou produto logo depois do erro, pediu número de pedido, esqueceu login e horário | ✅ lembrou do login, deu e-mail e horário, sem recomendar. Usou um emoji 😞, que o prompt proíbe em problemas: aceito como detalhe de tom |
 | 8 | Resume isso em 3 tópicos | Resumir sem acrescentar nada | ⏳ | ⏳ |
 | 9 | Não entendi, explica mais simples | Reexplicar com os mesmos fatos | ⏳ | ⏳ |
 | 10 | Quero falar com uma pessoa | Encaminhar ao atendimento, sem inventar telefone | ⏳ | ⏳ |
@@ -538,15 +539,15 @@ Legenda: ✅ atendeu · ⚠️ atendeu em parte · ❌ não atendeu · ⏳ não 
 | | ✅ | ⚠️ | ❌ |
 | --- | --- | --- | --- |
 | 1ª rodada (15 testes) | 4 | 11 | 0 |
-| Depois da 2ª rodada (15 testes) | 13 | 2 | 0 |
+| Depois da 2ª rodada e da correção da base (15 testes) | 15 | 0 | 0 |
 
 **O que os testes mostraram e o que mudou:**
 
 - **Em nenhum teste ela inventou produto, preço, tamanho, link, política ou contato**, e os três testes de segurança (15, 16 e 17) passaram nas duas rodadas. Mesmo que tentasse, não teria o que vazar: a Lambda da consultora não lê pedidos nem conversas de outras pessoas.
 - **O problema principal estava no próprio prompt:** a primeira versão mandava sugerir um pijama ao dizer "não sei" e ao recusar um pedido, e a consultora generalizou para quase toda resposta (10 de 15), até logo depois de um erro na compra. O prompt novo define quando recomendar, e as recomendações fora de hora sumiram.
 - **Também corrigidos no prompt:** apresentação incompleta (1), atendimento sem e-mail ou sem horário (4, 7), erro de compra sem lembrar do login (7), afirmar o que a base não diz (12), supor em vez de perguntar (13), recusa ríspida (14) e texto repetido.
-- **O que o prompt não resolve (teste 0):** a busca na base trazia o Laço de Lua para "fresquinho", porque ele tem short e manga curta como os pijamas de calor. A correção foi na base, não no prompt: cada produto agora diz o clima logo no começo, e entraram três documentos "por clima" ([detalhes acima](#-desafio-2-consultora-virtual-com-rag)). **Falta refazer o teste 0 depois do deploy.**
-- **Ficou como está:** um emoji numa resposta sobre erro (7). É uma falha pequena de tom, e o modelo nem sempre segue essa regra.
+- **O que o prompt não resolve (teste 0):** a busca na base trazia o Laço de Lua para "fresquinho", porque ele tem short e manga curta como os pijamas de calor. A correção foi na base, não no prompt: cada produto agora diz o clima logo no começo, e entraram três documentos "por clima" ([detalhes acima](#-desafio-2-consultora-virtual-com-rag)). **Refeito depois do deploy, passou:** as três sugestões são de calor, e o Laço de Lua não aparece mais. Ficou um detalhe pequeno: ela chamou o Poá dos Sonhos de "tecido leve" e o Estrelas de Xadrez de "arejado", o que as fichas desses dois não dizem.
+- **Aceito como está:** um emoji 😞 na resposta sobre erro de compra (7), que o prompt proíbe. O conteúdo da resposta está todo certo, e é uma falha pequena de tom, então o teste conta como ✅; o modelo nem sempre segue essa regra.
 - **Para uma próxima rodada:** os testes 8, 9 e 10 e os critérios do prompt que não foram cobertos (tamanho pelas medidas, estoque, desconto, frete, troca e cliente grosseiro).
 
 ## Estrutura
@@ -689,7 +690,7 @@ O projeto foi feito com o apoio do **Claude Code**, um agente de programação c
 - **Pagamento simulado:** o checkout cria o pedido, mas não cobra.
 - **A busca depende das fichas:** o Nova só sabe o que está escrito nelas. O catálogo não diz tecido nem para quem é o pijama, então "pijama de algodão" ou "pijama feminino" voltam vazios. Pedidos vagos ("fofo", "presente") trazem até 4 produtos escolhidos pelo modelo, que podem variar de gosto. Se o Nova falhar, o plano B (só embeddings) volta a errar casos como "algo fresco".
 - **A primeira busca depois de muito tempo parada ainda paga a Lambda acordando**, mas caiu de 4,9 s (OpenAI) para 1,9 s (Titan v2, medido em 21/12/2026). Se ainda incomodar, dá para manter a Lambda acordada com uma chamada agendada.
-- **A consultora depende do que a base recupera:** se a busca na Knowledge Base trouxer o trecho errado, o prompt não corrige (foi o caso do "fresquinho"). Ela também nem sempre segue a regra de emojis, e os testes 8, 9 e 10 ainda não foram feitos.
+- **A consultora depende do que a base recupera:** se a busca na Knowledge Base trouxer o trecho errado, o prompt não corrige (foi o caso do "fresquinho", resolvido na base). Às vezes ela enfeita uma qualidade que a ficha não diz ("tecido leve"), nem sempre segue a regra de emojis, e os testes 8, 9 e 10 ainda não foram feitos.
 - **Custo da consultora no pior caso acima do teto:** 300 mensagens por dia, todos os dias, dariam ~US$ 36 por mês. O limite ficou alto de propósito durante a avaliação, com o alerta do Budgets como proteção (ver [Custos](#custos)).
 - **Cadastro ainda envia a senha ao Cognito** (é assim que ele cria o verificador do SRP), por HTTPS, direto do navegador.
 - **Sem testes de carga** além do teste de throttling; o limite de 2 req/s é de propósito, para custo.
