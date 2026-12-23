@@ -539,10 +539,23 @@ button {
   color: var(--dourado);
 }
 
-.aviso-flutuante a {
+.aviso-flutuante a,
+.aviso-flutuante-acao {
   color: var(--dourado);
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* "Desfazer": um botão com cara de link, dentro do aviso */
+.aviso-flutuante-acao {
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  border-radius: var(--raio-p);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* --- Mensagens (erro, sucesso, atenção) --- */
@@ -1028,6 +1041,12 @@ body.menu-aberto .cabecalho-nav {
     left: 0;
     z-index: 40;
     min-width: 230px;
+    /* o cabeçalho é fixo: se o menu passar da tela, rolar a página não ajuda,
+       então o menu rola por dentro (QA de 23/12/2026, tela de 1366×800) */
+    max-height: calc(100vh - 6.5rem);
+    max-height: calc(100dvh - 6.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0.5rem;
     border: 1px solid var(--cor-borda);
     border-radius: var(--raio);
@@ -1062,6 +1081,9 @@ body.menu-aberto .cabecalho-nav {
 
 .rodape {
   margin-top: clamp(3rem, 8vw, 5rem);
+  /* espaço para a pílula da consultora, que fica fixa no canto: no fim da
+     página, nenhum texto fica escondido atrás dela */
+  padding-bottom: 5.5rem;
   background: var(--marinho-profundo);
   color: #C9D5E6;
 }
@@ -3432,4 +3454,28 @@ body.menu-aberto .cabecalho-nav {
   .painel-busca-form { width: auto; }
   .painel-busca-ia { width: 100%; }
   .painel-busca-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+}
+
+/* ------------------------------------------------------------
+ * Pílula da consultora sem cobrir a página (QA de 23/12/2026)
+ * ------------------------------------------------------------ */
+
+/* com o menu do celular aberto, a pílula sai da frente: a gaveta fica dentro
+   do cabeçalho, numa camada abaixo da pílula, e o z-index sozinho não resolve */
+body.menu-aberto .assistente {
+  visibility: hidden;
+}
+
+/* no celular, fechada, a pílula vira só o botão redondo (o nome continua
+   para o leitor de tela): cobre bem menos texto enquanto se rola a página */
+@media (max-width: 639px) {
+  .assistente:not(.aberto) .assistente-botao {
+    width: auto;
+    padding: 0.35rem;
+  }
+
+  .assistente:not(.aberto) .assistente-chamada,
+  .assistente:not(.aberto) .assistente-seta {
+    display: none;
+  }
 }

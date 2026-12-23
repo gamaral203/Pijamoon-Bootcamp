@@ -124,7 +124,9 @@ export function documentosPorClima(produtos: Produto[]): Record<string, string> 
   for (const clima of CLIMAS) {
     const doClima = produtos.filter((p) => climasDoProduto(p).includes(clima.chave));
     if (doClima.length === 0) continue;
-    documentos[`catalogo/clima-${clima.arquivo}.md`] = [
+    // fora de catalogo/, que é só de produtos: a consultora devolve cada
+    // trecho de catalogo/<id>.md como fonte "produto" (QA de 23/12/2026)
+    documentos[`colecoes/clima-${clima.arquivo}.md`] = [
       `# Pijamas da Pijamoon ${clima.titulo.toLowerCase()} (${clima.palavras})`,
       '',
       ...doClima.map((p) => `- ${p.nome} (${preco(p.preco)}): ${URL_LOJA}/produto/${p.id}.html`),

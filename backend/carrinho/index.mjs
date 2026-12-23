@@ -5,7 +5,10 @@
  * pessoa em qualquer aparelho. Quem é o cliente vem do token do Cognito
  * (claim "sub"): cada um só lê e grava o próprio carrinho.
  *
- * A validação aqui é só de FORMATO (tamanho da lista, tipos, limites). Se o
+ * A validação aqui é só de FORMATO (tamanho da lista, tipos, limites e os
+ * caracteres permitidos: id em minúsculas e hífen, tamanho só letras e
+ * números, como "P" ou "GG"; o QA de 23/12/2026 gravou um "<img onerror>" no
+ * tamanho, que era aceito por ser um texto qualquer de até 60 caracteres). Se o
  * produto existe, se o tamanho existe e quanto custa, quem confere é o
  * checkout, que é a autoridade. Assim, este serviço não precisa ler a tabela
  * de outro serviço, e um carrinho com um produto que saiu do catálogo só é
@@ -16,7 +19,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand } from "@aws-sdk/lib-dyn
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
 
-export const LIMITES = { itens: 20, unidadesPorItem: 10, textoMax: 60 };
+export const LIMITES = { itens: 20, unidadesPorItem: 10 };
 /** O carrinho some sozinho depois de 30 dias sem mudança (TTL do DynamoDB). */
 const DIAS_PARA_EXPIRAR = 30;
 
@@ -26,14 +29,20 @@ const resposta = (statusCode, corpo) => ({
   body: JSON.stringify(corpo),
 });
 
-const texto = (valor) => typeof valor === "string" && valor.length > 0 && valor.length <= LIMITES.textoMax;
+/** id do produto: minúsculas, números e hífen (como "camisola-limonada"). */
+const ID_PRODUTO = /^[a-z0-9-]{1,60}$/;
+/** tamanho: só letras e números, até 6 ("P", "GG", "único"). */
+const TAMANHO = /^[\p{L}\d]{1,6}$/u;
+const confere = (regra, valor) => typeof valor === "string" && regra.test(valor);
 
 /** Confere o formato dos itens. Devolve { erro } ou { itens } já limpos. */
 export function validarItens(itens) {
   if (!Array.isArray(itens)) return { erro: "itens precisa ser uma lista." };
   if (itens.length > LIMITES.itens) return { erro: `O carrinho aceita no máximo ${LIMITES.itens} itens diferentes.` };
   for (const item of itens) {
-    if (!texto(item?.produtoId) || !texto(item?.tamanho)) return { erro: "Cada item precisa de produtoId e tamanho." };
+    if (!confere(ID_PRODUTO, item?.produtoId) || !confere(TAMANHO, item?.tamanho)) {
+      return { erro: "Cada item precisa de um produtoId e de um tamanho válidos." };
+    }
     if (!Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > LIMITES.unidadesPorItem) {
       return { erro: `A quantidade precisa ser de 1 a ${LIMITES.unidadesPorItem}.` };
     }

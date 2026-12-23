@@ -61,6 +61,11 @@ describe('Lambda do carrinho', () => {
     ['quantidade zero', { itens: [{ ...ITEM, quantidade: 0 }] }],
     ['quantidade quebrada', { itens: [{ ...ITEM, quantidade: 1.5 }] }],
     ['sem tamanho', { itens: [{ produtoId: 'x', quantidade: 1 }] }],
+    ['HTML no tamanho (QA 23/12)', { itens: [{ ...ITEM, tamanho: '<img src=x onerror=window.__xss=1>' }] }],
+    ['tamanho comprido demais', { itens: [{ ...ITEM, tamanho: 'GGGGGGG' }] }],
+    ['id com caracteres estranhos', { itens: [{ ...ITEM, produtoId: '"><script>' }] }],
+    ['quantidade negativa', { itens: [{ ...ITEM, quantidade: -3 }] }],
+    ['quantidade acima de 10', { itens: [{ ...ITEM, quantidade: 11 }] }],
     ['itens não é lista', { itens: 'tudo' }],
   ])('recusa %s com 400', async (_nome, corpo) => {
     expect((await handler(evento('PUT', 'sub-ana', corpo))).statusCode).toBe(400);
@@ -69,6 +74,12 @@ describe('Lambda do carrinho', () => {
 
   test('sem token, 401', async () => {
     expect((await handler(evento('GET', null))).statusCode).toBe(401);
+  });
+
+  test('aceita os tamanhos do catálogo e o "único"', () => {
+    for (const tamanho of ['P', 'M', 'G', 'GG', 'único']) {
+      expect(validarItens([{ ...ITEM, tamanho }])).toEqual({ itens: [{ ...ITEM, tamanho }] });
+    }
   });
 
   test('carrinho vazio é válido (depois da compra)', () => {

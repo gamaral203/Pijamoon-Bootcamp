@@ -171,15 +171,18 @@ describe('CloudFront liberado', () => {
     expect(config.CacheBehaviors[0].ResponseHeadersPolicyId).toBeDefined();
   });
 
-  test('endereço inexistente mostra a página 404 da loja (o S3 passa a responder 404, não 403)', () => {
+  test('endereço inexistente mostra a página 404 da loja (o 403 do S3 vira 404), sem tocar nos 404 da API', () => {
     liberado.hasResourceProperties('AWS::CloudFront::Distribution', {
       DistributionConfig: Match.objectLike({
-        CustomErrorResponses: [{ ErrorCode: 404, ResponseCode: 404, ResponsePagePath: '/404.html', ErrorCachingMinTTL: 60 }],
+        CustomErrorResponses: [{ ErrorCode: 403, ResponseCode: 404, ResponsePagePath: '/404.html', ErrorCachingMinTTL: 60 }],
       }),
     });
+    // Sem LIST: é isso que faz o S3 responder 403 (e não 404) para arquivo
+    // que não existe. Se o 404 fosse pego, a API em /api/* perderia o JSON.
     const [politicaBucket] = Object.values(liberado.findResources('AWS::S3::BucketPolicy'));
     const doCloudFront = politicaBucket.Properties.PolicyDocument.Statement.filter((d: any) => d.Principal?.Service === 'cloudfront.amazonaws.com');
-    expect(JSON.stringify(doCloudFront)).toContain('s3:ListBucket');
+    expect(JSON.stringify(doCloudFront)).toContain('s3:GetObject');
+    expect(JSON.stringify(doCloudFront)).not.toContain('s3:ListBucket');
     expect(fs.existsSync(path.join(__dirname, '..', '..', 'site', '404.html'))).toBe(true);
   });
 });
