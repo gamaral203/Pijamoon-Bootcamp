@@ -53,6 +53,39 @@ const NOMES_DOS_ATRIBUTOS: Record<string, string> = {
 const preco = (valor: number) => `R$ ${valor.toFixed(2).replace('.', ',')}`;
 
 /**
+ * Os climas que o catálogo usa no "indicado para", com as palavras que os
+ * clientes usam para pedir cada um. Sem isso, "quero um pijama fresquinho"
+ * trazia da base o Laço de Lua (meia-estação), que só tem short e manga
+ * curta em comum com os pijamas de calor (visto na avaliação da consultora).
+ */
+export const CLIMAS = [
+  { chave: 'calor', arquivo: 'calor', titulo: 'Para calor', palavras: 'calor, verão, noites quentes, fresquinho, leve' },
+  { chave: 'frio', arquivo: 'frio', titulo: 'Para frio', palavras: 'frio, inverno, noites frias, quentinho' },
+  { chave: 'meia', arquivo: 'meia-estacao', titulo: 'Para meia-estação', palavras: 'meia-estação: nem calor forte nem frio' },
+] as const;
+
+/** Os climas de um produto, lidos do "indicado para" do catálogo. */
+export function climasDoProduto(p: Pick<Produto, 'indicadoPara'>): (typeof CLIMAS)[number]['chave'][] {
+  const texto = (p.indicadoPara ?? '').toLowerCase();
+  const climas: (typeof CLIMAS)[number]['chave'][] = [];
+  if (/calor|verão|noites quentes/.test(texto)) climas.push('calor');
+  if (/frio|inverno|noites frias/.test(texto)) climas.push('frio');
+  if (/meia-estação/.test(texto)) climas.push('meia');
+  return climas;
+}
+
+/** "Clima: calor (verão, noites quentes, fresquinho, leve)", ou nada se o catálogo não diz. */
+function linhaDoClima(p: Produto): string[] {
+  const climas = climasDoProduto(p);
+  if (climas.length === 0) return [];
+  const partes = climas.map((c) => {
+    const clima = CLIMAS.find((x) => x.chave === c)!;
+    return c === 'meia' ? clima.palavras : `${c} (${clima.palavras.split(', ').slice(1).join(', ')})`;
+  });
+  return [`- Clima: ${partes.join('; ')}`];
+}
+
+/**
  * Um documento por produto, em Markdown, para a Knowledge Base. Gerado a cada
  * deploy a partir do produtos.json: o catálogo do assistente nunca fica
  * diferente do catálogo da loja.
@@ -70,12 +103,35 @@ export function documentoDoProduto(p: Produto): string {
     `- Preço: ${preco(p.preco)}`,
     `- Tamanhos: ${p.tamanhos.join(', ')}`,
     `- Link: ${URL_LOJA}/produto/${p.id}.html`,
+    ...linhaDoClima(p),
     ...atributos,
     '',
     `Descrição: ${p.descricao}`,
     '',
     ...(p.indicadoPara ? [`Combina com: ${p.indicadoPara}.`, ''] : []),
   ].join('\n');
+}
+
+/**
+ * Um documento por clima, com os pijamas do catálogo indicados para ele
+ * (gerado do "indicado para"). Perguntas como "quero um pijama fresquinho"
+ * encontram a lista certa direto, em vez de depender de um produto
+ * "parecido" com a pergunta. Um documento por clima para cada um caber
+ * inteiro num trecho da base (até 300 tokens).
+ */
+export function documentosPorClima(produtos: Produto[]): Record<string, string> {
+  const documentos: Record<string, string> = {};
+  for (const clima of CLIMAS) {
+    const doClima = produtos.filter((p) => climasDoProduto(p).includes(clima.chave));
+    if (doClima.length === 0) continue;
+    documentos[`catalogo/clima-${clima.arquivo}.md`] = [
+      `# Pijamas da Pijamoon ${clima.titulo.toLowerCase()} (${clima.palavras})`,
+      '',
+      ...doClima.map((p) => `- ${p.nome} (${preco(p.preco)}): ${URL_LOJA}/produto/${p.id}.html`),
+      '',
+    ].join('\n');
+  }
+  return documentos;
 }
 
 export interface ServicoAssistenteProps {
@@ -117,6 +173,7 @@ export class ServicoAssistente extends Construct {
     const politicas = fs.readFileSync(path.join(RAIZ, 'infra', 'conhecimento', 'politicas.md'), 'utf-8');
     const documentos: Record<string, string> = {
       'politicas.md': politicas,
+      ...documentosPorClima(produtos),
       ...Object.fromEntries(produtos.map((p) => [`catalogo/${p.id}.md`, documentoDoProduto(p)])),
     };
 
