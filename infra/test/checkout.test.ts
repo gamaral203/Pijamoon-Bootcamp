@@ -69,6 +69,10 @@ describe('validarPedido', () => {
     ['quantidade zero', (c: any) => (c.itens[0].quantidade = 0), /Camisola Limonada: a quantidade/],
     ['quantidade quebrada', (c: any) => (c.itens[0].quantidade = 1.5), /quantidade/],
     ['quantidade acima do limite', (c: any) => (c.itens[0].quantidade = LIMITES.unidadesPorItem + 1), /quantidade/],
+    // os dados que o QA de 23/12/2026 pôs na sacola: o checkout recusa todos
+    ['quantidade negativa (QA)', (c: any) => (c.itens[0].quantidade = -3), /quantidade/],
+    ['tamanho XXL, que não existe (QA)', (c: any) => (c.itens[0].tamanho = 'XXL'), /o tamanho "XXL" não está disponível/],
+    ['HTML no tamanho (QA)', (c: any) => (c.itens[0].tamanho = '<img src=x onerror=window.__xss=1>'), /não está disponível/],
     ['carrinho vazio', (c: any) => (c.itens = []), /carrinho está vazio/],
     ['endereço sem cidade', (c: any) => delete c.entrega.cidade, /campo "Cidade"/],
     ['pagamento desconhecido', (c: any) => (c.pagamento = 'boleto'), /cartão ou Pix/],

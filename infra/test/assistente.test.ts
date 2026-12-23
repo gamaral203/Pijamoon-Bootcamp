@@ -200,17 +200,17 @@ describe('Documento de cada produto para a Knowledge Base', () => {
 
   test('os documentos por clima listam os pijamas certos de cada clima, com preço e link', () => {
     const docs = documentosPorClima(catalogo);
-    expect(Object.keys(docs).sort()).toEqual(['catalogo/clima-calor.md', 'catalogo/clima-frio.md', 'catalogo/clima-meia-estacao.md']);
-    const calor = docs['catalogo/clima-calor.md'];
+    expect(Object.keys(docs).sort()).toEqual(['colecoes/clima-calor.md', 'colecoes/clima-frio.md', 'colecoes/clima-meia-estacao.md']);
+    const calor = docs['colecoes/clima-calor.md'];
     expect(calor).toContain('fresquinho');
     expect(calor).toContain('Camisola Limonada (R$ 79,90): https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html');
     expect(calor).not.toContain('Laço de Lua');
     expect(calor).not.toContain('Jardim Encantado');
-    const frio = docs['catalogo/clima-frio.md'];
+    const frio = docs['colecoes/clima-frio.md'];
     expect(frio).toContain('quentinho');
     for (const nome of ['Jardim Encantado', 'Ursinho de Inverno', 'Margaridas da Noite']) expect(frio).toContain(nome);
     expect(frio).not.toContain('Camisola Limonada');
-    const meia = docs['catalogo/clima-meia-estacao.md'];
+    const meia = docs['colecoes/clima-meia-estacao.md'];
     expect(meia).toContain('Laço de Lua');
     expect(meia).toContain('Nuvem de Coração'); // indicado para calor E meia-estação: aparece nos dois
     expect(calor).toContain('Nuvem de Coração');
@@ -251,5 +251,22 @@ describe('Infraestrutura do assistente', () => {
     expect(texto).toContain('bedrock:Retrieve');
     expect(texto).toContain(`foundation-model/${MODELO_CHAT}`);
     expect(texto).not.toMatch(/"Resource":"\*"/);
+  });
+});
+
+describe('Fontes da consultora', () => {
+  const URL = 'https://loja.exemplo';
+  const fonte = (arquivo: string) => assistente.fonteDoTrecho(`s3://bucket-da-base/${arquivo}`, URL);
+
+  test('documento de produto vira fonte "produto", com o link da página', () => {
+    expect(fonte('catalogo/camisola-limonada.md')).toEqual({ tipo: 'produto', id: 'camisola-limonada', url: `${URL}/produto/camisola-limonada.html` });
+  });
+
+  test('lista por clima não vira produto (QA de 23/12: "clima-meia-estacao" com link 403)', () => {
+    expect(fonte('colecoes/clima-meia-estacao.md')).toEqual({ tipo: 'colecao', id: 'clima-meia-estacao' });
+  });
+
+  test('políticas', () => {
+    expect(fonte('politicas.md')).toEqual({ tipo: 'politicas', id: 'politicas.md' });
   });
 });

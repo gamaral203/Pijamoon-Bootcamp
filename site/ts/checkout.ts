@@ -76,8 +76,15 @@
         botaoCopiarPix.textContent = textoOriginal;
       }, 1500);
     } catch {
-      // a Clipboard API pode ser bloqueada (ex: página sem HTTPS) — como é
-      // só uma simulação, se falhar não faz diferença nenhuma, ignora
+      // a Clipboard API pode ser bloqueada (permissão negada, navegador antigo):
+      // seleciona o código para a pessoa copiar à mão e avisa, em vez de não
+      // acontecer nada ao clicar
+      const selecao = window.getSelection();
+      const trecho = document.createRange();
+      trecho.selectNodeContents(codigoPix);
+      selecao?.removeAllRanges();
+      selecao?.addRange(trecho);
+      mostrarAviso("Não deu para copiar sozinho. O código ficou selecionado: copie com Ctrl+C (ou segure no celular).");
     }
   });
 
@@ -94,14 +101,15 @@
     checkoutItens.innerHTML = itens
       .map((item) => {
         const produto = catalogo.find((p) => p.id === item.produtoId);
-        if (!produto) return "";
+        // produto ou tamanho que não existem não entram no resumo (a API também recusa)
+        if (!produto || !tamanhoDoProduto(produto, item.tamanho)) return "";
 
         const subtotal = produto.preco * item.quantidade;
         total += subtotal;
 
         return `
           <div class="checkout-item">
-            <span>${produto.nome} (${item.tamanho}) × ${item.quantidade}</span>
+            <span>${escaparHtml(produto.nome)} (${escaparHtml(item.tamanho)}) × ${item.quantidade}</span>
             <strong>${formatarPreco(subtotal)}</strong>
           </div>
         `;
@@ -321,6 +329,9 @@
       return;
     }
 
+    // o formulário começa escondido no HTML: só aparece depois de conferir
+    // login e sacola, para não piscar na tela antes de redirecionar
+    checkoutConteudo.hidden = false;
     const catalogo = await carregarProdutos();
     renderizarResumo(catalogo);
   }

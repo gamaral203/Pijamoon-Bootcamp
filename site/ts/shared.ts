@@ -196,14 +196,46 @@ function sairUsuario(): void {
 }
 
 /** Lê a lista de itens do carrinho, ou array vazio se não tiver nada salvo. */
+/** Limites da sacola, os mesmos da API (backend/carrinho e backend/checkout). */
+const MAX_UNIDADES_POR_ITEM = 10;
+const MAX_ITENS_NA_SACOLA = 20;
+
+/**
+ * Confere o FORMATO de um item vindo do localStorage ou do servidor: id e
+ * tamanho só com letras, números e hífen, quantidade inteira de 1 a 10.
+ * O localStorage é editável por qualquer um (e por qualquer script), então
+ * nada dele entra na tela sem passar por aqui. Se o tamanho existe naquele
+ * produto, quem confere é a página, com o catálogo (tamanhoDoProduto).
+ */
+function itemDeSacolaValido(item: unknown): item is ItemCarrinho {
+  const i = item as Partial<ItemCarrinho> | null;
+  return (
+    typeof i?.produtoId === "string" && /^[a-z0-9-]{1,60}$/.test(i.produtoId) &&
+    typeof i.tamanho === "string" && /^[\p{L}\d]{1,6}$/u.test(i.tamanho) &&
+    Number.isInteger(i.quantidade) && (i.quantidade as number) >= 1 && (i.quantidade as number) <= MAX_UNIDADES_POR_ITEM
+  );
+}
+
+/** O tamanho existe neste produto? (produto sem tamanhos aceita só "único") */
+function tamanhoDoProduto(produto: Produto, tamanho: string): boolean {
+  return produto.tamanhos?.length ? produto.tamanhos.includes(tamanho) : tamanho === "único";
+}
+
+/** Lê a sacola do localStorage, descartando o que não tem o formato certo. */
 function obterCarrinho(): ItemCarrinho[] {
   const bruto = localStorage.getItem(CHAVE_CARRINHO);
   if (!bruto) return [];
   try {
-    return JSON.parse(bruto) as ItemCarrinho[];
+    const lista: unknown = JSON.parse(bruto);
+    return Array.isArray(lista) ? lista.filter(itemDeSacolaValido).slice(0, MAX_ITENS_NA_SACOLA) : [];
   } catch {
     return [];
   }
+}
+
+/** Troca &, <, >, " e ' pelas entidades HTML: o texto aparece como texto, nunca como código. */
+function escaparHtml(texto: unknown): string {
+  return String(texto).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 /** Sobrescreve o carrinho inteiro no localStorage com a lista dada. */
@@ -218,17 +250,26 @@ function salvarCarrinho(itens: ItemCarrinho[]): void {
  * (ex: usuário volta na mesma peça e clica "adicionar" de novo), soma a
  * quantidade em vez de criar uma linha duplicada.
  */
-function adicionarAoCarrinho(produtoId: string, tamanho: string, quantidade: number): void {
+/**
+ * Põe o item na sacola, sem passar de 10 unidades por item. Devolve quantas
+ * unidades entraram de fato (0 se já havia 10), para a página avisar.
+ */
+function adicionarAoCarrinho(produtoId: string, tamanho: string, quantidade: number): number {
   const itens = obterCarrinho();
   const existente = itens.find((item) => item.produtoId === produtoId && item.tamanho === tamanho);
+  const jaTinha = existente?.quantidade ?? 0;
+  const entram = Math.max(0, Math.min(quantidade, MAX_UNIDADES_POR_ITEM - jaTinha));
+  if (entram === 0) return 0;
 
   if (existente) {
-    existente.quantidade += quantidade;
+    existente.quantidade += entram;
   } else {
-    itens.push({ produtoId, tamanho, quantidade });
+    if (itens.length >= MAX_ITENS_NA_SACOLA) return 0;
+    itens.push({ produtoId, tamanho, quantidade: entram });
   }
 
   salvarCarrinho(itens);
+  return entram;
 }
 
 /** Soma a quantidade de todos os itens — é o número que aparece no badge do carrinho. */
@@ -568,8 +609,16 @@ function ligarCabecalho(raiz: string): void {
 
 let avisoTimer: number | undefined;
 
-/** Mostra um aviso curto no rodapé da tela, com um link opcional. Some sozinho. */
-function mostrarAviso(mensagem: string, acao?: { texto: string; href: string }): void {
+/**
+ * Mostra um aviso curto no rodapé da tela, com uma ação opcional: um link
+ * ("Ver sacola") ou um botão ("Desfazer"). Some sozinho. O texto entra com
+ * textContent, nunca como HTML.
+ */
+function mostrarAviso(
+  mensagem: string,
+  acao?: { texto: string; href: string } | { texto: string; aoClicar: () => void },
+  duracaoMs = 4000,
+): void {
   let aviso = document.getElementById("avisoFlutuante");
   if (!aviso) {
     aviso = document.createElement("div");
@@ -578,13 +627,29 @@ function mostrarAviso(mensagem: string, acao?: { texto: string; href: string }):
     aviso.setAttribute("role", "status");
     document.body.appendChild(aviso);
   }
-  aviso.innerHTML = `
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-    <span>${mensagem}</span>
-    ${acao ? `<a href="${acao.href}">${acao.texto}</a>` : ""}`;
+  aviso.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
+  const texto = document.createElement("span");
+  texto.textContent = mensagem;
+  aviso.appendChild(texto);
+  if (acao && "href" in acao) {
+    const link = document.createElement("a");
+    link.href = acao.href;
+    link.textContent = acao.texto;
+    aviso.appendChild(link);
+  } else if (acao) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "aviso-flutuante-acao";
+    botao.textContent = acao.texto;
+    botao.addEventListener("click", () => {
+      aviso!.classList.remove("visivel");
+      acao.aoClicar();
+    });
+    aviso.appendChild(botao);
+  }
   aviso.classList.remove("visivel");
   void aviso.offsetWidth;
   aviso.classList.add("visivel");
   window.clearTimeout(avisoTimer);
-  avisoTimer = window.setTimeout(() => aviso!.classList.remove("visivel"), 4000);
+  avisoTimer = window.setTimeout(() => aviso!.classList.remove("visivel"), duracaoMs);
 }

@@ -73,6 +73,20 @@ async function confirmarCadastro(email: string, codigo: string): Promise<void> {
   await chamarCognito("ConfirmSignUp", { Username: email, ConfirmationCode: codigo });
 }
 
+/**
+ * Esqueci a senha, passo 1: o Cognito manda um código para o e-mail da conta.
+ * Com "preventUserExistenceErrors" ligado no app client, ele responde do
+ * mesmo jeito exista a conta ou não: ninguém descobre quem é cliente da loja.
+ */
+async function pedirCodigoDeSenha(email: string): Promise<void> {
+  await chamarCognito("ForgotPassword", { Username: email });
+}
+
+/** Esqueci a senha, passo 2: o código do e-mail e a senha nova. */
+async function criarSenhaNova(email: string, codigo: string, senha: string): Promise<void> {
+  await chamarCognito("ConfirmForgotPassword", { Username: email, ConfirmationCode: codigo, Password: senha });
+}
+
 /** Manda um código de confirmação novo. */
 async function reenviarCodigo(email: string): Promise<void> {
   await chamarCognito("ResendConfirmationCode", { Username: email });

@@ -20,8 +20,7 @@ A Pijamoon não informa estoque no site.
 ## Entrega e frete
 
 - A Pijamoon entrega para todo o Brasil, pelos Correios.
-- Frete grátis em compras a partir de R$ 150,00. Como todo pijama custa a partir de R$ 79,90, qualquer compra de 2 pijamas ou mais tem frete grátis.
-- Abaixo desse valor (compra de um pijama só), o frete é fixo: R$ 19,90 para qualquer endereço do Brasil.
+- O frete é grátis em qualquer compra, para qualquer endereço do Brasil. O valor do pedido é só o dos pijamas.
 - O pedido é postado em até 2 dias úteis depois da confirmação do pagamento.
 - O prazo de entrega depois da postagem é de 3 a 10 dias úteis, conforme a região.
 - O código de rastreamento é enviado por e-mail quando o pedido é postado.
@@ -29,8 +28,8 @@ A Pijamoon não informa estoque no site.
 
 ## Trocas e devoluções
 
-- **Arrependimento:** é possível desistir da compra em até 7 dias corridos depois de receber o pedido, com reembolso total, incluindo o frete.
-- **Troca de tamanho:** em até 30 dias corridos depois do recebimento. A primeira troca de cada pedido tem frete grátis.
+- **Arrependimento:** é possível desistir da compra em até 7 dias corridos depois de receber o pedido, com reembolso total.
+- **Troca de tamanho:** em até 30 dias corridos depois do recebimento, com frete grátis.
 - **Defeito:** em até 90 dias corridos depois do recebimento, com troca pelo mesmo produto ou reembolso.
 - A peça precisa voltar sem sinais de uso, sem lavagem e com a etiqueta.
 - O reembolso volta pela mesma forma de pagamento, em até 10 dias úteis depois que a peça chega à loja.
@@ -38,11 +37,12 @@ A Pijamoon não informa estoque no site.
 
 ## Formas de pagamento
 
-- **Pix:** 5% de desconto sobre o valor dos produtos.
-- **Cartão de crédito:** até 3 vezes sem juros, com parcela mínima de R$ 25,00. Todos os pijamas podem ser parcelados em 3 vezes.
-- **Boleto:** à vista, com vencimento em 2 dias úteis.
+O site aceita duas formas de pagamento, escolhidas no checkout:
 
-Não há cupons de desconto nem promoções ativas além do desconto no Pix.
+- **Cartão de crédito:** à vista. O site não oferece parcelamento.
+- **Pix:** à vista, pelo QR code ou pelo código "copia e cola" mostrado no checkout.
+
+O preço é o mesmo nas duas formas: não há desconto no Pix. Também não há boleto, cupons de desconto nem promoções ativas.
 
 ## Tabela de medidas
 

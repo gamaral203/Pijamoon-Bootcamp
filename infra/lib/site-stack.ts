@@ -170,9 +170,8 @@ export class SiteStack extends cdk.Stack {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(bucketSite, {
           originPath: `/${PREFIXO}`,
-          // Com LIST, o S3 responde 404 (e não 403) para arquivo que não
-          // existe, e o CloudFront mostra a página 404 da loja.
-          ...(liberado ? { originAccessLevels: [cloudfront.AccessLevel.READ, cloudfront.AccessLevel.LIST] } : {}),
+          // Só leitura (sem LIST): arquivo que não existe vira 403 no S3, e a
+          // regra de erro abaixo transforma em 404 com a página da loja.
         }),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
@@ -180,10 +179,14 @@ export class SiteStack extends cdk.Stack {
         responseHeadersPolicy: cabecalhosDeSeguranca,
       },
       // Endereço que não existe: a página 404 da loja, em vez do XML do S3.
-      // Vale para a distribuição toda; o site só lê o corpo de respostas OK
-      // da API, então um 404 da API (pedido ainda processando) segue igual.
+      // A regra de erro vale para a distribuição toda (inclusive /api/*), por
+      // isso ela pega o 403 e não o 404: sem LIST, o S3 responde 403 para
+      // arquivo que não existe, e o CloudFront troca por 404 + página da loja.
+      // Os 404 da API (rota inexistente, pedido ainda processando) passam
+      // intactos, em JSON. A API só responde 403 na /api/sessao sem o
+      // cabeçalho obrigatório, o que o site nunca faz.
       errorResponses: liberado
-        ? [{ httpStatus: 404, responseHttpStatus: 404, responsePagePath: '/404.html', ttl: cdk.Duration.minutes(1) }]
+        ? [{ httpStatus: 403, responseHttpStatus: 404, responsePagePath: '/404.html', ttl: cdk.Duration.minutes(1) }]
         : undefined,
       additionalBehaviors: {
         // /api/*: vai para o API Gateway, sem cache na borda (o catálogo tem

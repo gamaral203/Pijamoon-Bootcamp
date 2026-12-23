@@ -151,6 +151,34 @@
           <input type="password" id="entrarSenha" required autocomplete="current-password">
         </label>
         <button type="submit" class="login-botao">Entrar</button>
+        <button type="button" class="login-link" id="botaoEsqueci">Esqueci minha senha</button>
+      </form>
+
+      <!-- esqueci a senha, passo 1: o Cognito manda um código para o e-mail -->
+      <form class="login-form" id="formEsqueci" hidden>
+        <p class="login-aviso">Digite o e-mail da sua conta. Enviamos um código para você criar uma senha nova.</p>
+        <label class="login-campo">
+          E-mail
+          <input type="email" id="esqueciEmail" required autocomplete="email">
+        </label>
+        <button type="submit" class="login-botao">Enviar código</button>
+        <button type="button" class="login-link" data-voltar-entrar>Voltar para entrar</button>
+      </form>
+
+      <!-- esqueci a senha, passo 2: código + senha nova, e já entra na conta -->
+      <form class="login-form" id="formNovaSenha" hidden>
+        <p class="login-aviso" id="novaSenhaTexto">Se houver uma conta com este e-mail, enviamos um código de 6 dígitos.</p>
+        <label class="login-campo">
+          Código
+          <input type="text" id="novaSenhaCodigo" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
+        </label>
+        <label class="login-campo">
+          Senha nova
+          <input type="password" id="novaSenhaSenha" required autocomplete="new-password" minlength="8">
+          <span class="login-dica">Pelo menos 8 caracteres, com letras minúsculas e números.</span>
+        </label>
+        <button type="submit" class="login-botao">Salvar senha e entrar</button>
+        <button type="button" class="login-link" data-voltar-entrar>Voltar para entrar</button>
       </form>
 
       <form class="login-form" id="formCadastro" hidden>

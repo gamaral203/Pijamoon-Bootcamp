@@ -30,25 +30,59 @@
   // e preço de cada item, precisa cruzar com o catálogo
   let catalogo: Produto[] = [];
 
-  /** Some/soma uma unidade de um item; se a quantidade chegar a 0, remove a linha inteira. */
+  /**
+   * Soma ou tira uma unidade, sempre entre 1 e 10 (os mesmos limites da API).
+   * O "−" não remove o item: para tirar da sacola, é a lixeira, que permite
+   * desfazer. Igual à página de produto, onde o "−" para em 1.
+   */
   function mudarQuantidade(produtoId: string, tamanho: string, delta: number): void {
     const itens = obterCarrinho();
     const item = itens.find((i) => i.produtoId === produtoId && i.tamanho === tamanho);
     if (!item) return;
 
-    item.quantidade += delta;
-    const novaLista = item.quantidade <= 0
-      ? itens.filter((i) => i !== item)
-      : itens;
-
-    salvarCarrinho(novaLista);
+    item.quantidade = Math.min(MAX_UNIDADES_POR_ITEM, Math.max(1, item.quantidade + delta));
+    salvarCarrinho(itens);
     renderizarCarrinho(); // redesenha tudo (linhas, total, etc.) com o carrinho atualizado
   }
 
+  /** Tira o item da sacola e oferece "Desfazer" por 6 segundos. */
   function removerItem(produtoId: string, tamanho: string): void {
-    const itens = obterCarrinho().filter((i) => !(i.produtoId === produtoId && i.tamanho === tamanho));
-    salvarCarrinho(itens);
+    const antes = obterCarrinho();
+    const removido = antes.find((i) => i.produtoId === produtoId && i.tamanho === tamanho);
+    if (!removido) return;
+    salvarCarrinho(antes.filter((i) => i !== removido));
     renderizarCarrinho();
+
+    const nome = catalogo.find((p) => p.id === produtoId)?.nome ?? "O item";
+    mostrarAviso(`${nome} (${tamanho}) saiu da sacola.`, {
+      texto: "Desfazer",
+      aoClicar: () => {
+        salvarCarrinho(antes);
+        renderizarCarrinho();
+      },
+    }, 6000);
+  }
+
+  /**
+   * Itens que dá para mostrar: produto do catálogo e tamanho daquele produto.
+   * Se algum item salvo não passar (sacola editada à mão, produto que saiu do
+   * catálogo), ele sai da sacola salva e a página avisa. Só limpa com o
+   * catálogo carregado: se a API falhar, a sacola fica como está.
+   */
+  function itensValidos(): ItemCarrinho[] {
+    const salvos = obterCarrinho();
+    if (catalogo.length === 0) return salvos;
+    const validos = salvos.filter((item) => {
+      const produto = catalogo.find((p) => p.id === item.produtoId);
+      return produto !== undefined && tamanhoDoProduto(produto, item.tamanho);
+    });
+    const bruto = localStorage.getItem(CHAVE_CARRINHO);
+    const totalSalvo = (() => { try { const l = JSON.parse(bruto ?? "[]"); return Array.isArray(l) ? l.length : 0; } catch { return 0; } })();
+    if (validos.length !== totalSalvo) {
+      salvarCarrinho(validos);
+      mostrarAviso("Alguns itens da sacola não eram válidos e foram tirados.", undefined, 6000);
+    }
+    return validos;
   }
 
   /**
@@ -79,7 +113,7 @@
    * remover) e soma o total geral.
    */
   function renderizarCarrinho(): void {
-    const itens = obterCarrinho();
+    const itens = itensValidos();
 
     if (itens.length === 0) {
       carrinhoVazio.hidden = false;
@@ -101,24 +135,27 @@
         const subtotal = produto.preco * item.quantidade;
         total += subtotal;
 
+        // tudo o que entra no HTML passa por escaparHtml: o que vem do
+        // localStorage ou da API aparece como texto, nunca como código
+        const link = escaparHtml(linkDoProduto(produto, RAIZ));
         return `
-          <div class="carrinho-item" data-id="${produto.id}" data-tamanho="${item.tamanho}">
-            <a href="${linkDoProduto(produto, RAIZ)}" class="carrinho-item-imagem">
-              <img src="${RAIZ}${produto.imagem}" alt="${produto.nome}">
+          <div class="carrinho-item" data-id="${escaparHtml(produto.id)}" data-tamanho="${escaparHtml(item.tamanho)}">
+            <a href="${link}" class="carrinho-item-imagem">
+              <img src="${escaparHtml(RAIZ + produto.imagem)}" alt="${escaparHtml(produto.nome)}">
             </a>
             <div class="carrinho-item-info">
-              <a href="${linkDoProduto(produto, RAIZ)}" class="carrinho-item-nome">${produto.nome}</a>
-              <span class="carrinho-item-tamanho">Tamanho: ${item.tamanho}</span>
+              <a href="${link}" class="carrinho-item-nome">${escaparHtml(produto.nome)}</a>
+              <span class="carrinho-item-tamanho">Tamanho: ${escaparHtml(item.tamanho)}</span>
               <span class="carrinho-item-preco-unit">${formatarPreco(produto.preco)} cada</span>
             </div>
             <div class="produto-quantidade carrinho-item-qtd">
-              <button type="button" class="btn-qtd-menos" aria-label="Diminuir quantidade">&minus;</button>
+              <button type="button" class="btn-qtd-menos" aria-label="Diminuir quantidade" ${item.quantidade <= 1 ? "disabled" : ""}>&minus;</button>
               <span>${item.quantidade}</span>
-              <button type="button" class="btn-qtd-mais" aria-label="Aumentar quantidade">+</button>
+              <button type="button" class="btn-qtd-mais" aria-label="Aumentar quantidade" ${item.quantidade >= MAX_UNIDADES_POR_ITEM ? "disabled" : ""}>+</button>
             </div>
             <div class="carrinho-item-acoes">
               <strong class="carrinho-item-subtotal">${formatarPreco(subtotal)}</strong>
-              <button type="button" class="carrinho-item-remover" aria-label="Remover item">${iconeRemover}</button>
+              <button type="button" class="carrinho-item-remover" aria-label="Remover ${escaparHtml(produto.nome)} da sacola">${iconeRemover}</button>
             </div>
           </div>
         `;

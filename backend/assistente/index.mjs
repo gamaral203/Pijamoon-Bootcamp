@@ -65,11 +65,16 @@ export function lerEntrada(corpo) {
   return { mensagem, historico: alternado };
 }
 
-/** De onde veio o trecho: "politicas.md" ou o link do produto (catalogo/<id>.md). */
+/**
+ * De onde veio o trecho: o link do produto (catalogo/<id>.md), uma lista da
+ * loja (colecoes/, como os pijamas por clima) ou as políticas.
+ */
 export function fonteDoTrecho(uri, urlLoja = process.env.URL_LOJA) {
   const arquivo = String(uri ?? "").split("/").slice(3).join("/"); // tira "s3://bucket/"
   const produto = arquivo.match(/^catalogo\/([a-z0-9-]+)\.md$/);
   if (produto) return { tipo: "produto", id: produto[1], url: `${urlLoja}/produto/${produto[1]}.html` };
+  const colecao = arquivo.match(/^colecoes\/([a-z0-9-]+)\.md$/);
+  if (colecao) return { tipo: "colecao", id: colecao[1] };
   return { tipo: "politicas", id: arquivo || "desconhecido" };
 }
 

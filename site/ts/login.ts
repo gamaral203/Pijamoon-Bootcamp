@@ -5,6 +5,8 @@
  *   Entrar           → InitiateAuth (e-mail e senha) e guarda os tokens
  *   Criar conta      → SignUp; o Cognito manda um código para o e-mail
  *   Confirmar e-mail → ConfirmSignUp com o código, e já entra na conta
+ *   Esqueci a senha  → ForgotPassword (código no e-mail) e
+ *                      ConfirmForgotPassword (código + senha nova), e já entra
  */
 (function () {
   // RAIZ = como voltar da pasta login/ até a raiz do site
@@ -19,6 +21,12 @@
   const avisoJaLogado = document.getElementById("avisoJaLogado") as HTMLParagraphElement;
   const confirmarTexto = document.getElementById("confirmarTexto") as HTMLParagraphElement;
   const botaoReenviar = document.getElementById("botaoReenviar") as HTMLButtonElement;
+  const formEsqueci = document.getElementById("formEsqueci") as HTMLFormElement;
+  const formNovaSenha = document.getElementById("formNovaSenha") as HTMLFormElement;
+  const novaSenhaTexto = document.getElementById("novaSenhaTexto") as HTMLParagraphElement;
+
+  /** E-mail de quem pediu o código de senha nova (só na memória da página). */
+  let emailSenhaNova = "";
 
   const campo = (id: string) => document.getElementById(id) as HTMLInputElement;
 
@@ -43,12 +51,14 @@
     return RAIZ + (interno ? next : "index.html");
   }
 
-  type Tela = "entrar" | "cadastro" | "confirmar";
+  type Tela = "entrar" | "cadastro" | "confirmar" | "esqueci" | "novaSenha";
 
   function mostrarTela(tela: Tela): void {
     formEntrar.hidden = tela !== "entrar";
     formCadastro.hidden = tela !== "cadastro";
     formConfirmar.hidden = tela !== "confirmar";
+    formEsqueci.hidden = tela !== "esqueci";
+    formNovaSenha.hidden = tela !== "novaSenha";
     abaEntrar.classList.toggle("ativa", tela === "entrar");
     abaCadastro.classList.toggle("ativa", tela === "cadastro");
     abaEntrar.setAttribute("aria-selected", String(tela === "entrar"));
@@ -151,6 +161,52 @@
       // espera 30 s antes de deixar pedir outro: evita encher a caixa de e-mails
       setTimeout(() => (botaoReenviar.disabled = false), 30_000);
     }
+  });
+
+  /* ----- Esqueci a senha ----- */
+
+  document.getElementById("botaoEsqueci")!.addEventListener("click", () => {
+    campo("esqueciEmail").value = campo("entrarEmail").value.trim(); // já traz o e-mail digitado
+    mostrarTela("esqueci");
+    campo("esqueciEmail").focus();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-voltar-entrar]").forEach((botao) =>
+    botao.addEventListener("click", () => mostrarTela("entrar")),
+  );
+
+  formEsqueci.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    const email = campo("esqueciEmail").value.trim();
+    enquantoEnvia(formEsqueci, "Enviando…", async () => {
+      try {
+        await pedirCodigoDeSenha(email);
+        emailSenhaNova = email;
+        // a mesma frase exista a conta ou não: não revela quem é cliente
+        novaSenhaTexto.textContent = `Se houver uma conta com ${email}, enviamos um código de 6 dígitos. Ele pode levar um minutinho para chegar (confira o spam).`;
+        mostrarTela("novaSenha");
+        campo("novaSenhaCodigo").focus();
+      } catch (erro) {
+        avisar(mensagemDoErro(erro));
+      }
+    });
+  });
+
+  formNovaSenha.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    if (!emailSenhaNova) return mostrarTela("esqueci");
+    const codigo = campo("novaSenhaCodigo").value.trim();
+    const senha = campo("novaSenhaSenha").value;
+    enquantoEnvia(formNovaSenha, "Salvando…", async () => {
+      try {
+        await criarSenhaNova(emailSenhaNova, codigo, senha);
+        await entrar(emailSenhaNova, senha);
+        emailSenhaNova = "";
+        window.location.href = proximaPagina();
+      } catch (erro) {
+        avisar(mensagemDoErro(erro));
+      }
+    });
   });
 
   /** Se já tiver alguém logado, avisa (em vez de mostrar o formulário sem explicação). */

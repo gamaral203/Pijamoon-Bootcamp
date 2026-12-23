@@ -93,6 +93,7 @@
   function atualizarQuantidade(): void {
     qtdValor.textContent = String(quantidade);
     qtdMenos.disabled = quantidade <= 1; // não deixa ir abaixo de 1
+    qtdMais.disabled = quantidade >= MAX_UNIDADES_POR_ITEM; // nem acima do limite da sacola (10)
   }
 
   qtdMenos.addEventListener("click", () => {
@@ -101,7 +102,7 @@
   });
 
   qtdMais.addEventListener("click", () => {
-    quantidade += 1;
+    quantidade = Math.min(MAX_UNIDADES_POR_ITEM, quantidade + 1);
     atualizarQuantidade();
   });
 
@@ -122,7 +123,7 @@
    * nada — só avisa visualmente (a caixa de tamanhos "treme") e devolve
    * false, pra quem chamou saber que não deu certo.
    */
-  function guardarProdutoAtualNoCarrinho(): boolean {
+  function guardarProdutoAtualNoCarrinho(): boolean | "parcial" {
     if (!produtoAtual) return false;
 
     const tamanhoSelecionado = detalheTamanhos.querySelector<HTMLButtonElement>(".tamanho-opcao.selecionado");
@@ -138,13 +139,25 @@
     }
 
     const tamanho = tamanhoSelecionado?.dataset.tamanho ?? "único";
-    adicionarAoCarrinho(produtoAtual.id, tamanho, quantidade);
+    const entraram = adicionarAoCarrinho(produtoAtual.id, tamanho, quantidade);
     atualizarHeaderConta(RAIZ); // atualiza o número no ícone do carrinho no cabeçalho
+    // a sacola aceita até 10 unidades de cada item: avisa em vez de cortar calado
+    if (entraram < quantidade) {
+      mostrarAviso(
+        entraram === 0
+          ? `Você já tem ${MAX_UNIDADES_POR_ITEM} unidades deste pijama na sacola, o máximo por item.`
+          : `Entraram ${entraram} de ${quantidade}: o máximo é ${MAX_UNIDADES_POR_ITEM} unidades por item.`,
+        { texto: "Ver sacola", href: `${RAIZ}carrinho/index.html` },
+        6000,
+      );
+      return entraram > 0 ? "parcial" : false;
+    }
     return true;
   }
 
   botaoAdicionar.addEventListener("click", () => {
-    if (!guardarProdutoAtualNoCarrinho()) return;
+    const resultado = guardarProdutoAtualNoCarrinho();
+    if (!resultado) return;
 
     // confirma no próprio botão ("Adicionado ✓" por 1.2s, travado para não
     // somar duas vezes num clique duplo) e num aviso com o atalho para a
@@ -152,7 +165,10 @@
     const textoOriginal = botaoAdicionar.textContent;
     botaoAdicionar.textContent = "Adicionado ✓";
     botaoAdicionar.disabled = true;
-    mostrarAviso(`${produtoAtual!.nome} foi para a sacola.`, { texto: "Ver sacola", href: `${RAIZ}carrinho/index.html` });
+    // entrou só uma parte (limite de 10): o aviso do limite já está na tela
+    if (resultado === true) {
+      mostrarAviso(`${produtoAtual!.nome} foi para a sacola.`, { texto: "Ver sacola", href: `${RAIZ}carrinho/index.html` });
+    }
     window.setTimeout(() => {
       botaoAdicionar.textContent = textoOriginal;
       botaoAdicionar.disabled = false;
