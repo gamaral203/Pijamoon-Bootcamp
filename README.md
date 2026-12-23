@@ -388,13 +388,12 @@ O serviço de mensagens tem fila, DLQ, Lambdas e tabela próprias. A mensagem é
 - [x] Painel de busca e pílula da consultora em todas as páginas; fotos dos pijamas citados no chat
 - [x] Conversa com a consultora guardada por conta (visitante só na aba)
 - [x] Avaliação com testes manuais no site no ar, ajuste do prompt e segunda rodada ([resultados](#avaliação-da-consultora))
-- [ ] Vídeo de demonstração
 
 
 ### ✨ Destaque: busca semântica
 
 <p align="center">
-  <img src="docs/busca-semantica.gif" width="720" alt="Demonstração na loja: o cliente digita 'algo fresquinho pro verão', aperta Enter e a vitrine mostra a Camisola Limonada">
+  <img src="docs/busca-semantica.gif" width="720" alt="Demonstração na loja: o cliente abre a busca, o painel desce do topo, ele digita 'algo fresquinho pro verão', o painel mostra quatro pijamas de calor e, com Enter, a vitrine fica filtrada com eles">
 </p>
 
 > [!TIP]
