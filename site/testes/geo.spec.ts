@@ -39,6 +39,15 @@ test.describe("GEO: catálogo legível sem JavaScript", () => {
     });
   }
 
+  test("só o texto da página (como um robô lê) traz os tamanhos separados e nenhum \"não encontrado\"", async ({ request }) => {
+    for (const p of catalogo) {
+      const html = await (await request.get(`/produto/${p.id}.html`)).text();
+      const texto = html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(texto).toContain(p.tamanhos.join(" "));
+      expect(texto).not.toContain("não encontrado");
+    }
+  });
+
   test("sitemap.xml lista a home e todas as páginas de produto", async ({ request }) => {
     const xml = await (await request.get("/sitemap.xml")).text();
     expect(xml).toContain(`<loc>${URL_LOJA}/index.html</loc>`);
