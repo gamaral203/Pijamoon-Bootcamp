@@ -70,7 +70,7 @@ Depois do workshop de 23/12/2026, eu criei um **agente de QA** (Hermes Agent) e 
 
 **Cadastro de conta nova:** o agente não testou, porque o Cognito manda o código para um e-mail real. Eu testei à mão no site publicado (cadastro, código por e-mail e entrada na conta) e funcionou.
 
-**O que ficou sem testar:** acesso ao pedido de outra pessoa (precisa de uma segunda conta; a API responde `404` para pedido de outro cliente, e isso tem teste na infra) e expiração e renovação do token.
+
 
 ## Arquitetura
 
