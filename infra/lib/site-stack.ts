@@ -72,7 +72,10 @@ export function politicaDeConteudo(hashes: string[], regiao: string): string {
     `script-src 'self' ${hashes.join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     'font-src https://fonts.gstatic.com',
-    "img-src 'self' data:",
+    // o diagrama da página "Como fiz" vem do repositório no GitHub
+    "img-src 'self' data: https://raw.githubusercontent.com",
+    // o vídeo da página "Como fiz" é um iframe do YouTube
+    'frame-src https://www.youtube.com https://www.youtube-nocookie.com',
     `connect-src 'self' https://cognito-idp.${regiao}.amazonaws.com`,
     "frame-ancestors 'none'",
     "base-uri 'self'",

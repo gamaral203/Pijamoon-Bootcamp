@@ -9,9 +9,9 @@ import { hashesDosScriptsInline, LIMITE_DISJUNTOR_BYTES_POR_MINUTO, politicaDeCo
 const app = new cdk.App();
 const backend = new PijamoonStack(app, 'TesteBackend');
 const propsSite = { api: backend.api, idClienteCognito: backend.idClienteCognito, idUserPool: backend.idUserPool, emailAlertas: 'teste@exemplo.com' };
-// Padrão de hoje: CloudFront bloqueado pela SCP da academia (cloudfrontLiberado: false)
+// Modo bloqueado (cloudfrontLiberado: false): para quando a SCP da academia nega o CloudFront
 const stackBloqueada = new SiteStack(app, 'TesteSite', propsSite);
-// Quando liberarem: invalidação, cabeçalhos de segurança e página 404
+// Modo liberado (o do cdk.json hoje): invalidação, cabeçalhos de segurança e página 404
 const stackLiberada = new SiteStack(app, 'TesteSiteLiberado', { ...propsSite, cloudfrontLiberado: true });
 const template = Template.fromStack(stackBloqueada);
 const liberado = Template.fromStack(stackLiberada);
@@ -206,5 +206,14 @@ describe('CSP', () => {
     const csp = politicaDeConteudo(hashes, 'us-east-1');
     expect(csp).toContain("connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com");
     expect(csp.length).toBeLessThan(1783); // limite do CloudFront para a CSP
+  });
+
+  test('a página "Como fiz" pode mostrar o diagrama do GitHub e o vídeo do YouTube', () => {
+    const csp = politicaDeConteudo(hashes, 'us-east-1');
+    const comoFiz = fs.readFileSync(path.join(__dirname, '..', '..', 'site', 'como-fiz', 'index.html'), 'utf-8');
+    expect(comoFiz).toContain('src="https://raw.githubusercontent.com/');
+    expect(comoFiz).toContain('src="https://www.youtube.com/embed/');
+    expect(csp).toContain("img-src 'self' data: https://raw.githubusercontent.com");
+    expect(csp).toContain('frame-src https://www.youtube.com');
   });
 });
