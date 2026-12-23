@@ -3,7 +3,7 @@
 import * as cdk from 'aws-cdk-lib/core';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { PijamoonStack } from '../lib/pijamoon-stack';
-import { documentoDoProduto, MODELO_CHAT, MODELO_EMBEDDING } from '../lib/servico-assistente';
+import { climasDoProduto, documentoDoProduto, documentosPorClima, MODELO_CHAT, MODELO_EMBEDDING } from '../lib/servico-assistente';
 import catalogo from '../dados/produtos.json';
 
 const enviarDynamo = jest.fn();
@@ -181,6 +181,43 @@ describe('Documento de cada produto para a Knowledge Base', () => {
     expect(doc).toContain('- Link: https://dd63n35ax2yh8.cloudfront.net/produto/pijama-jardim-encantado.html');
     expect(doc).toContain('- Peças: camiseta e calça comprida');
     expect(doc).toContain(`Descrição: ${p.descricao}`);
+  });
+
+  test('cada produto diz o clima logo no começo, tirado do "indicado para"', () => {
+    const doc = (id: string) => documentoDoProduto(catalogo.find((x) => x.id === id)!);
+    expect(doc('camisola-limonada')).toContain('- Clima: calor (verão, noites quentes, fresquinho, leve)');
+    expect(doc('pijama-jardim-encantado')).toContain('- Clima: frio (inverno, noites frias, quentinho)');
+    expect(doc('pijama-laco-de-lua')).toContain('- Clima: meia-estação: nem calor forte nem frio');
+    expect(doc('pijama-laco-de-lua')).not.toMatch(/Clima: .*calor \(/);
+    // o clima vem antes da descrição (no começo do trecho que a busca encontra)
+    const laco = doc('pijama-laco-de-lua');
+    expect(laco.indexOf('- Clima:')).toBeLessThan(laco.indexOf('Descrição:'));
+  });
+
+  test('todo produto do catálogo tem pelo menos um clima reconhecido', () => {
+    for (const p of catalogo) expect([p.id, climasDoProduto(p).length > 0]).toEqual([p.id, true]);
+  });
+
+  test('os documentos por clima listam os pijamas certos de cada clima, com preço e link', () => {
+    const docs = documentosPorClima(catalogo);
+    expect(Object.keys(docs).sort()).toEqual(['catalogo/clima-calor.md', 'catalogo/clima-frio.md', 'catalogo/clima-meia-estacao.md']);
+    const calor = docs['catalogo/clima-calor.md'];
+    expect(calor).toContain('fresquinho');
+    expect(calor).toContain('Camisola Limonada (R$ 79,90): https://dd63n35ax2yh8.cloudfront.net/produto/camisola-limonada.html');
+    expect(calor).not.toContain('Laço de Lua');
+    expect(calor).not.toContain('Jardim Encantado');
+    const frio = docs['catalogo/clima-frio.md'];
+    expect(frio).toContain('quentinho');
+    for (const nome of ['Jardim Encantado', 'Ursinho de Inverno', 'Margaridas da Noite']) expect(frio).toContain(nome);
+    expect(frio).not.toContain('Camisola Limonada');
+    const meia = docs['catalogo/clima-meia-estacao.md'];
+    expect(meia).toContain('Laço de Lua');
+    expect(meia).toContain('Nuvem de Coração'); // indicado para calor E meia-estação: aparece nos dois
+    expect(calor).toContain('Nuvem de Coração');
+  });
+
+  test('cada documento de clima cabe inteiro num trecho da base (até 300 tokens, ~4 caracteres cada)', () => {
+    for (const [nome, doc] of Object.entries(documentosPorClima(catalogo))) expect([nome, doc.length < 300 * 4]).toEqual([nome, true]);
   });
 });
 
