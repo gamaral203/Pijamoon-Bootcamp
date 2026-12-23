@@ -13,11 +13,15 @@ jest.mock(
     DynamoDBDocumentClient: { from: () => ({ send: enviar }) },
     GetCommand: jest.fn((e) => ({ tipo: 'get', ...e })),
     PutCommand: jest.fn((e) => ({ tipo: 'put', ...e })),
+    QueryCommand: jest.fn((e) => ({ tipo: 'query', ...e })),
   }),
   { virtual: true },
 );
 
 process.env.TABELA_CARRINHOS = 'carrinhos';
+process.env.TABELA_PRODUTOS = 'produtos';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const produtos = require('../dados/produtos.json');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { handler, validarItens, LIMITES } = require('../../backend/carrinho/index.mjs');
 
@@ -31,6 +35,7 @@ beforeEach(() => {
   tabela.clear();
   enviar.mockReset().mockImplementation(async (c: any) => {
     const k = `${c.Key?.PK ?? c.Item?.PK}|${c.Key?.SK ?? c.Item?.SK}`;
+    if (c.tipo === 'query') return { Items: produtos };
     if (c.tipo === 'get') return { Item: tabela.get(k) };
     tabela.set(k, c.Item);
     return {};
@@ -66,6 +71,9 @@ describe('Lambda do carrinho', () => {
     ['id com caracteres estranhos', { itens: [{ ...ITEM, produtoId: '"><script>' }] }],
     ['quantidade negativa', { itens: [{ ...ITEM, quantidade: -3 }] }],
     ['quantidade acima de 10', { itens: [{ ...ITEM, quantidade: 11 }] }],
+    ['produto que não existe (QA 2ª rodada)', { itens: [{ ...ITEM, produtoId: 'nao-existe' }] }],
+    ['tamanho que o produto não tem (QA 2ª rodada)', { itens: [{ ...ITEM, tamanho: 'XXL' }] }],
+    ['"único" em produto que tem tamanhos', { itens: [{ ...ITEM, tamanho: 'único' }] }],
     ['itens não é lista', { itens: 'tudo' }],
   ])('recusa %s com 400', async (_nome, corpo) => {
     expect((await handler(evento('PUT', 'sub-ana', corpo))).statusCode).toBe(400);
@@ -82,6 +90,11 @@ describe('Lambda do carrinho', () => {
     }
   });
 
+  test('a recusa por catálogo diz qual produto ou tamanho falhou', async () => {
+    const r = await handler(evento('PUT', 'sub-ana', { itens: [{ ...ITEM, tamanho: 'XXL' }] }));
+    expect(JSON.parse(r.body).erro).toBe('Camisola Limonada: o tamanho "XXL" não está disponível.');
+  });
+
   test('carrinho vazio é válido (depois da compra)', () => {
     expect(validarItens([])).toEqual({ itens: [] });
   });
@@ -94,6 +107,18 @@ describe('infra do carrinho', () => {
     for (const rota of ['GET /api/cart', 'PUT /api/cart']) {
       template.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: rota, AuthorizationType: 'JWT' });
     }
+  });
+
+  test('a Lambda do carrinho lê o catálogo, mas não grava nele', () => {
+    const politicas = template.findResources('AWS::IAM::Policy');
+    const doCarrinho = Object.entries(politicas).filter(([id]) => id.startsWith('CarrinhoFuncaoCarrinho'));
+    const texto = JSON.stringify(doCarrinho);
+    expect(texto).toContain('TabelaProdutos');
+    const acoesNoCatalogo = doCarrinho
+      .flatMap(([, p]: any) => p.Properties.PolicyDocument.Statement)
+      .filter((d: any) => JSON.stringify(d.Resource).includes('TabelaProdutos'))
+      .flatMap((d: any) => [].concat(d.Action));
+    expect(acoesNoCatalogo.some((a: string) => /PutItem|UpdateItem|DeleteItem|BatchWrite/.test(a))).toBe(false);
   });
 
   test('a tabela de carrinhos tem TTL', () => {

@@ -5,17 +5,18 @@
  * pessoa em qualquer aparelho. Quem é o cliente vem do token do Cognito
  * (claim "sub"): cada um só lê e grava o próprio carrinho.
  *
- * A validação aqui é só de FORMATO (tamanho da lista, tipos, limites e os
- * caracteres permitidos: id em minúsculas e hífen, tamanho só letras e
- * números, como "P" ou "GG"; o QA de 23/12/2026 gravou um "<img onerror>" no
- * tamanho, que era aceito por ser um texto qualquer de até 60 caracteres). Se o
- * produto existe, se o tamanho existe e quanto custa, quem confere é o
- * checkout, que é a autoridade. Assim, este serviço não precisa ler a tabela
- * de outro serviço, e um carrinho com um produto que saiu do catálogo só é
- * barrado na hora de comprar, com uma mensagem clara.
+ * A validação tem duas etapas:
+ * 1. FORMATO: tamanho da lista, tipos, limites e os caracteres permitidos (id
+ *    em minúsculas e hífen, tamanho só letras e números, como "P" ou "GG"). O
+ *    QA de 23/12/2026 gravou um "<img onerror>" no tamanho, que era aceito por
+ *    ser um texto qualquer de até 60 caracteres.
+ * 2. CATÁLOGO: o produto precisa existir e ter aquele tamanho. Na 2ª rodada,
+ *    o QA gravou produtoId "nao-existe" e tamanho "XXL", que passavam no
+ *    formato. O catálogo é lido só para leitura e fica 60 s em memória, como
+ *    no checkout. Preço não é guardado aqui: quem calcula é o checkout.
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient());
 
@@ -34,6 +35,37 @@ const ID_PRODUTO = /^[a-z0-9-]{1,60}$/;
 /** tamanho: só letras e números, até 6 ("P", "GG", "único"). */
 const TAMANHO = /^[\p{L}\d]{1,6}$/u;
 const confere = (regra, valor) => typeof valor === "string" && regra.test(valor);
+
+// Catálogo em memória por 60 s (o mesmo cache do checkout).
+let cacheCatalogo = { produtos: null, expiraEm: 0 };
+
+async function catalogo() {
+  if (cacheCatalogo.produtos && Date.now() < cacheCatalogo.expiraEm) return cacheCatalogo.produtos;
+  const { Items = [] } = await dynamo.send(
+    new QueryCommand({
+      TableName: process.env.TABELA_PRODUTOS,
+      IndexName: "GSI1",
+      KeyConditionExpression: "GSI1PK = :catalogo",
+      ExpressionAttributeValues: { ":catalogo": "CATALOG" },
+    }),
+  );
+  cacheCatalogo = { produtos: new Map(Items.map((p) => [p.id, p])), expiraEm: Date.now() + 60_000 };
+  return cacheCatalogo.produtos;
+}
+
+/**
+ * Confere os itens contra o catálogo (Map id → produto): o produto existe e
+ * tem o tamanho. Produto sem tamanhos aceita só "único", como no site.
+ */
+export function conferirNoCatalogo(itens, produtos) {
+  for (const item of itens) {
+    const produto = produtos.get(item.produtoId);
+    if (!produto) return { erro: `O produto "${item.produtoId}" não existe na loja.` };
+    const tamanhos = produto.tamanhos?.length ? produto.tamanhos : ["único"];
+    if (!tamanhos.includes(item.tamanho)) return { erro: `${produto.nome}: o tamanho "${item.tamanho}" não está disponível.` };
+  }
+  return {};
+}
 
 /** Confere o formato dos itens. Devolve { erro } ou { itens } já limpos. */
 export function validarItens(itens) {
@@ -72,6 +104,10 @@ export const handler = async (evento) => {
     }
     const { erro, itens } = validarItens(corpo?.itens);
     if (erro) return resposta(400, { erro });
+    if (itens.length > 0) {
+      const { erro: erroCatalogo } = conferirNoCatalogo(itens, await catalogo());
+      if (erroCatalogo) return resposta(400, { erro: erroCatalogo });
+    }
 
     const atualizadoEm = new Date().toISOString();
     await dynamo.send(
