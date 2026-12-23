@@ -67,7 +67,7 @@
   function renderizarTamanhos(tamanhos: string[] | undefined): void {
     detalheTamanhos.innerHTML = (tamanhos ?? [])
       .map((tamanho, i) => `<button type="button" class="tamanho-opcao${i === 0 ? " selecionado" : ""}" data-tamanho="${tamanho}">${tamanho}</button>`)
-      .join("");
+      .join(" "); // espaço entre os botões, como nas páginas estáticas
   }
 
   // um único listener no container (em vez de um por botão) porque os botões
@@ -224,6 +224,13 @@
   /** Esconde os detalhes do produto e mostra a mensagem de erro (ex: id inválido na URL). */
   function mostrarErro(): void {
     detalheConteudo.hidden = true;
+    // as páginas estáticas (produto/<id>.html) vêm sem o texto: escreve aqui
+    if (!detalheErro.textContent?.trim()) {
+      const voltar = document.createElement("a");
+      voltar.href = "../index.html";
+      voltar.textContent = "Voltar pra loja";
+      detalheErro.replaceChildren("Produto não encontrado. ", voltar, ".");
+    }
     detalheErro.hidden = false;
   }
 

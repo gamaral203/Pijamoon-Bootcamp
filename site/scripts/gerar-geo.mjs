@@ -153,9 +153,19 @@ function paginaDoProduto(modelo, p) {
     `<div class="produto-tamanhos" id="detalheTamanhos" role="group" aria-labelledby="rotuloTamanho"></div>`,
     `<div class="produto-tamanhos" id="detalheTamanhos" role="group" aria-labelledby="rotuloTamanho">${p.tamanhos
       .map((t, i) => `<button type="button" class="tamanho-opcao${i === 0 ? " selecionado" : ""}" data-tamanho="${t}">${t}</button>`)
-      .join("")}</div>`,
+      // espaço entre os botões: quem lê só o texto vê "P M G GG", e não "PMGGG"
+      // (o container é flex, então o espaço não muda nada na tela)
+      .join(" ")}</div>`,
   );
   html = trocar(html, `<p class="produto-descricao" id="detalheDescricao"></p>`, `<p class="produto-descricao" id="detalheDescricao">${escapar(p.descricao)}</p>`);
+  // A página do produto existe, então a mensagem "Produto não encontrado" não
+  // vai no HTML: escondida ou não, um robô que lê só o texto a veria junto com
+  // o produto e ficaria em dúvida. O ts/produto.ts escreve a mensagem se precisar.
+  html = trocar(
+    html,
+    `<p class="erro" id="detalheErro" hidden>Produto não encontrado. <a href="../index.html">Voltar pra loja</a>.</p>`,
+    `<p class="erro" id="detalheErro" hidden></p>`,
+  );
   return html;
 }
 
