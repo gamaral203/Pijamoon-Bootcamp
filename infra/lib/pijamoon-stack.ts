@@ -204,7 +204,7 @@ export class PijamoonStack extends cdk.Stack {
     const conversa = new ServicoConversa(this, 'Conversa', { api, authorizer });
 
     // Extra: carrinho salvo no servidor para o cliente logado.
-    const carrinho = new ServicoCarrinho(this, 'Carrinho', { api, authorizer });
+    const carrinho = new ServicoCarrinho(this, 'Carrinho', { api, authorizer, tabelaProdutos });
 
     // Alarmes: DLQ com mensagem, fila parada e erros 5xx na API, por e-mail.
     new Monitoramento(this, 'Monitoramento', {

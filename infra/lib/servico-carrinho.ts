@@ -7,6 +7,8 @@ import { funcaoNode } from './funcao';
 
 export interface ServicoCarrinhoProps {
   readonly api: apigwv2.HttpApi;
+  /** Catálogo, só para leitura: o carrinho confere se o produto e o tamanho existem. */
+  readonly tabelaProdutos: dynamodb.ITableV2;
   readonly authorizer: apigwv2.IHttpRouteAuthorizer;
 }
 
@@ -38,10 +40,11 @@ export class ServicoCarrinho extends Construct {
     const funcao = funcaoNode(this, 'FuncaoCarrinho', {
       pasta: 'carrinho',
       descricao: 'Lê e grava o carrinho do cliente logado (GET e PUT /api/cart)',
-      ambiente: { TABELA_CARRINHOS: this.tabela.tableName },
+      ambiente: { TABELA_CARRINHOS: this.tabela.tableName, TABELA_PRODUTOS: props.tabelaProdutos.tableName },
     });
-    // GetItem e PutItem na própria tabela, e nada de outras tabelas.
+    // Lê e grava a própria tabela; do catálogo, só leitura.
     this.tabela.grantReadWriteData(funcao);
+    props.tabelaProdutos.grantReadData(funcao);
 
     props.api.addRoutes({
       path: '/api/cart',
