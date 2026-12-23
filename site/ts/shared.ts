@@ -187,6 +187,8 @@ function sairUsuario(): void {
   for (const chave of [CHAVE_PERFIL, CHAVE_SESSAO_ANTIGA, CHAVE_USUARIO_ANTIGA, CHAVE_CARRINHO, "pijamoon_mesclar_carrinho"]) {
     localStorage.removeItem(chave);
   }
+  // a conversa com a consultora também sai daqui (a de quem é logado continua na conta, no servidor)
+  sessionStorage.removeItem("pijamoon_conversa");
   // keepalive: o pedido termina mesmo que a página mude logo em seguida
   fetch("/api/sessao", { method: "DELETE", headers: { "x-pijamoon-sessao": "1" }, keepalive: true }).catch(() => {
     // sem rede: o cookie vence sozinho; o perfil e o carrinho já saíram daqui

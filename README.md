@@ -468,6 +468,7 @@ cliente ─▶ POST /api/assistente ─▶ Lambda ─▶ Retrieve (6 trechos mai
 - **Nova Pro** para conversar: o Claude no Bedrock exige um formulário de uso que a conta da academia não tem. Trocar o modelo é uma linha (`MODELO_CHAT`).
 - **A busca usa também a pergunta anterior** do cliente, para entender continuações como "e no tamanho G?". A conversa vai junto (até 6 mensagens).
 - **Custo sob controle:** mensagem de até 500 caracteres, no máximo 300 conversas por dia (contador atômico no DynamoDB) e o throttling da API.
+- **Cada pessoa vê só a própria conversa:** a conversa de quem está logado fica no servidor, por conta (`GET` e `PUT /api/assistente/conversa`, com login, tabela própria e TTL de 30 dias), e volta em qualquer aparelho. A do visitante fica só na aba do navegador e some ao fechar. A cópia da aba sabe de quem é: ao entrar, sair ou trocar de conta, a conversa anterior é descartada, e sair da conta também a apaga do navegador. Antes, a conversa ficava na aba sem dono, e continuava na tela depois de sair da conta.
 - **No site, a resposta é texto, nunca HTML:** só links para a própria loja viram links. Um teste do front manda HTML malicioso como resposta e confere que nada vira código.
 
 </details>
