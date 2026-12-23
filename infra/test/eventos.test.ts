@@ -88,7 +88,7 @@ test('a consulta de pedidos só lê', () => {
 
 test('cada serviço tem a sua tabela, on-demand e apagada no cdk destroy', () => {
   const tabelas = Object.values(template.findResources('AWS::DynamoDB::GlobalTable'));
-  expect(tabelas).toHaveLength(6); // produtos, pedidos, mensagens, carrinhos e os contadores da busca e do assistente
+  expect(tabelas).toHaveLength(7); // produtos, pedidos, mensagens, carrinhos, conversas da consultora e os contadores da busca e do assistente
   for (const tabela of tabelas) {
     expect(tabela.DeletionPolicy).toBe('Delete');
     expect(tabela.Properties.BillingMode).toBe('PAY_PER_REQUEST');

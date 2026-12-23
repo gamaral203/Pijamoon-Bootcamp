@@ -4,7 +4,14 @@
  *
  * O site só desenha a conversa: quem responde é a API (POST /api/assistente),
  * que busca no catálogo e nas políticas (Knowledge Base do Bedrock) e pergunta
- * ao modelo. A conversa fica no sessionStorage: some ao fechar a aba.
+ * ao modelo.
+ *
+ * Onde a conversa fica (cada pessoa vê só a sua):
+ * - visitante: só no sessionStorage desta aba, e some ao fechar a aba;
+ * - logado: no servidor, por conta (GET e PUT /api/assistente/conversa),
+ *   e volta em qualquer aparelho; a aba guarda só uma cópia.
+ * A cópia da aba sabe de quem é ("dono"). Entrou, saiu ou trocou de conta,
+ * a conversa anterior é descartada: ninguém vê a conversa de outra pessoa.
  *
  * Segurança: a resposta do modelo é tratada como TEXTO (nunca vira HTML). Só
  * os links para a própria loja viram links clicáveis.
@@ -23,16 +30,65 @@
   const EXEMPLOS = ["pijama pra dar de presente", "qual o frete?", "qual tamanho eu uso?", "pijama fresquinho pro verão"];
   const SUGESTOES = ["Quero um pijama fresquinho", "Qual o frete?", "Tenho 90 de busto, qual tamanho?"];
 
+  /** De quem é a conversa: o e-mail da conta logada, ou "visitante". */
+  const donoAtual = (): string => obterUsuario()?.email ?? "visitante";
+  const mensagemValida = (m: unknown): m is MensagemChat =>
+    !!m && typeof (m as MensagemChat).texto === "string" && ((m as MensagemChat).papel === "cliente" || (m as MensagemChat).papel === "assistente");
+
   const lerConversa = (): MensagemChat[] => {
     try {
-      const salva = JSON.parse(sessionStorage.getItem(CHAVE_CONVERSA) ?? "[]");
-      return Array.isArray(salva) ? salva.filter((m) => m && typeof m.texto === "string") : [];
+      const salva = JSON.parse(sessionStorage.getItem(CHAVE_CONVERSA) ?? "null");
+      // de outra pessoa (entrou, saiu ou trocou de conta) ou no formato antigo, sem dono: descarta
+      if (!salva || salva.dono !== donoAtual() || !Array.isArray(salva.mensagens)) {
+        sessionStorage.removeItem(CHAVE_CONVERSA);
+        return [];
+      }
+      return salva.mensagens.filter(mensagemValida);
     } catch {
       return [];
     }
   };
   const salvarConversa = (conversa: MensagemChat[]) =>
-    sessionStorage.setItem(CHAVE_CONVERSA, JSON.stringify(conversa.slice(-MAXIMO_GUARDADO)));
+    sessionStorage.setItem(CHAVE_CONVERSA, JSON.stringify({ dono: donoAtual(), mensagens: conversa.slice(-MAXIMO_GUARDADO) }));
+
+  /** Logado e com o login carregado nesta página (js/auth.js): a conversa vai para o servidor. */
+  const comConta = () => obterUsuario() !== null && typeof obterTokenValido === "function";
+
+  /** Traz a conversa da conta (a do servidor vale, como no carrinho salvo). */
+  async function carregarDaConta(): Promise<void> {
+    if (!comConta()) return;
+    const tamanhoAntes = conversa.length;
+    try {
+      const token = await obterTokenValido();
+      if (!token) return;
+      const r = await fetch("/api/assistente/conversa", { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) return;
+      const { mensagens } = await r.json();
+      // a pessoa já mandou mensagem enquanto carregava: fica a desta aba (vai ao servidor na resposta)
+      if (!Array.isArray(mensagens) || esperando || conversa.length !== tamanhoAntes) return;
+      conversa = mensagens.filter(mensagemValida).slice(-MAXIMO_GUARDADO);
+      salvarConversa(conversa);
+      if (!painel.hidden) desenharTudo();
+    } catch {
+      // sem conexão: segue com a cópia da aba
+    }
+  }
+
+  /** Guarda a conversa na conta (a lista inteira, como o carrinho). */
+  async function guardarNaConta(): Promise<void> {
+    if (!comConta()) return;
+    try {
+      const token = await obterTokenValido();
+      if (!token) return;
+      await fetch("/api/assistente/conversa", {
+        method: "PUT",
+        headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ mensagens: conversa.slice(-MAXIMO_GUARDADO).map((m) => ({ papel: m.papel, texto: m.texto.slice(0, 4000) })) }),
+      });
+    } catch {
+      // falha de rede: fica a cópia da aba, e vai junto na próxima resposta
+    }
+  }
 
   let conversa = lerConversa();
   let esperando = false;
@@ -293,6 +349,7 @@
     digitando.remove();
     conversa.push({ papel: "assistente", texto: resposta });
     salvarConversa(conversa);
+    void guardarNaConta();
     desenharMensagem({ papel: "assistente", texto: resposta });
     esperando = false;
     form.classList.remove("esperando");
@@ -308,6 +365,8 @@
     e.preventDefault();
     void enviar(campo.value);
   });
+
+  void carregarDaConta();
 
   // o painel de busca (ts/busca-painel.ts) abre a consultora pela pílula dele,
   // às vezes já com uma pergunta digitada

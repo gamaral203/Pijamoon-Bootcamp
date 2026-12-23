@@ -17,6 +17,7 @@ import { Autenticacao } from './autenticacao';
 import { Monitoramento } from './monitoramento';
 import { ServicoMensagens } from './servico-mensagens';
 import { ServicoCarrinho } from './servico-carrinho';
+import { ServicoConversa } from './servico-conversa';
 import { ServicoBusca } from './servico-busca';
 import { ServicoAssistente } from './servico-assistente';
 
@@ -199,6 +200,8 @@ export class PijamoonStack extends cdk.Stack {
     // Assistente de compras com RAG: Knowledge Base do Bedrock (catálogo +
     // políticas) e o Nova Pro, num chat no site.
     new ServicoAssistente(this, 'Assistente', { api });
+    // A conversa de quem está logado fica salva por conta (como o carrinho).
+    const conversa = new ServicoConversa(this, 'Conversa', { api, authorizer });
 
     // Extra: carrinho salvo no servidor para o cliente logado.
     const carrinho = new ServicoCarrinho(this, 'Carrinho', { api, authorizer });
@@ -225,6 +228,7 @@ export class PijamoonStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'UrlDlqPedidos', { value: pedidos.dlq.queueUrl });
     new cdk.CfnOutput(this, 'NomeTabelaMensagens', { value: mensagens.tabela.tableName });
     new cdk.CfnOutput(this, 'NomeTabelaCarrinhos', { value: carrinho.tabela.tableName });
+    new cdk.CfnOutput(this, 'NomeTabelaConversas', { value: conversa.tabela.tableName });
     new cdk.CfnOutput(this, 'IdUserPool', { value: autenticacao.userPool.userPoolId });
     new cdk.CfnOutput(this, 'IdClienteCognito', { value: autenticacao.clienteSite.userPoolClientId });
   }

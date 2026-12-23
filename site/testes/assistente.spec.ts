@@ -139,3 +139,100 @@ test.describe("Consultora virtual: fotos dos pijamas citados", () => {
     expect(erros).toEqual([]);
   });
 });
+
+test.describe("Consultora virtual: cada pessoa vê só a própria conversa", () => {
+  /** Um ID token falso (o site só lê o conteúdo; quem confere a assinatura é a API). */
+  const tokenDe = (email: string) => {
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    return `${b64({ alg: "none" })}.${b64({ email, name: email.split("@")[0], exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
+  };
+
+  /** Deixa a página "logada" como esta conta: perfil no navegador e a sessão que devolve o token. */
+  async function logarComo(page: import("@playwright/test").Page, email: string) {
+    await page.evaluate((e) => localStorage.setItem("pijamoon_perfil", JSON.stringify({ nome: e.split("@")[0], email: e })), email);
+    await page.unroute("**/api/sessao/renovar");
+    await page.route("**/api/sessao/renovar", (rota) => rota.fulfill({ json: { idToken: tokenDe(email) } }));
+  }
+
+  async function perguntar(page: import("@playwright/test").Page, texto: string) {
+    await page.locator("#assistenteCampo").fill(texto);
+    await page.locator("#assistenteCampo").press("Enter");
+    await expect(page.locator(".assistente-msg-assistente").last()).not.toHaveText("Procurando no catálogo…");
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/api/assistente", (rota) => rota.fulfill({ json: { resposta: "Resposta da consultora.", fontes: [] } }));
+    await page.route("**/api/cart", (rota) => rota.fulfill({ json: { itens: [], atualizadoEm: null } }));
+  });
+
+  test("a conversa do visitante não aparece para quem entra na conta", async ({ page }) => {
+    await page.route("**/api/assistente/conversa", (rota) => rota.fulfill({ json: { mensagens: [], atualizadoEm: null } }));
+    await abrirVitrine(page);
+    await page.locator(".assistente-botao").click();
+    await perguntar(page, "pergunta do visitante");
+
+    await logarComo(page, "ana@exemplo.com");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-msg-cliente")).toHaveCount(0);
+  });
+
+  test("ao sair da conta, a conversa some do navegador", async ({ page }) => {
+    await page.route("**/api/assistente/conversa", (rota) =>
+      rota.fulfill({ json: { mensagens: [{ papel: "cliente", texto: "conversa da Ana" }, { papel: "assistente", texto: "Oi, Ana!" }], atualizadoEm: "2026-12-22T10:00:00Z" } }),
+    );
+    await page.route("**/api/sessao", (rota) => rota.fulfill({ json: {} }));
+    await abrirVitrine(page);
+    await logarComo(page, "ana@exemplo.com");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-msg-cliente")).toHaveText("conversa da Ana");
+
+    await page.evaluate(() => (window as unknown as { sairUsuario: () => void }).sairUsuario());
+    expect(await page.evaluate(() => sessionStorage.getItem("pijamoon_conversa"))).toBeNull();
+    await page.unroute("**/api/assistente/conversa");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-msg-cliente")).toHaveCount(0);
+  });
+
+  test("trocou de conta na mesma aba: a conversa da conta anterior não aparece", async ({ page }) => {
+    await page.route("**/api/assistente/conversa", (rota) => rota.fulfill({ status: 503, json: {} })); // servidor fora: só a cópia da aba
+    await abrirVitrine(page);
+    await logarComo(page, "ana@exemplo.com");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await perguntar(page, "pergunta da Ana");
+
+    await logarComo(page, "bruno@exemplo.com");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-msg-cliente")).toHaveCount(0);
+  });
+
+  test("logado: a conversa vem da conta e é guardada nela a cada resposta, com o token", async ({ page }) => {
+    const gravadas: { mensagens: unknown[]; autorizacao?: string }[] = [];
+    await page.route("**/api/assistente/conversa", async (rota) => {
+      if (rota.request().method() === "PUT") {
+        gravadas.push({ ...rota.request().postDataJSON(), autorizacao: rota.request().headers()["authorization"] });
+        return rota.fulfill({ json: {} });
+      }
+      return rota.fulfill({ json: { mensagens: [{ papel: "cliente", texto: "pergunta de outro aparelho" }, { papel: "assistente", texto: "resposta guardada" }], atualizadoEm: "2026-12-22T10:00:00Z" } });
+    });
+    await abrirVitrine(page);
+    await logarComo(page, "ana@exemplo.com");
+    await page.reload();
+    await page.locator(".assistente-botao").click();
+    await expect(page.locator(".assistente-msg-cliente")).toHaveText("pergunta de outro aparelho");
+
+    await perguntar(page, "e no tamanho G?");
+    await expect.poll(() => gravadas.length).toBe(1);
+    expect(gravadas[0].autorizacao).toMatch(/^Bearer .+\..+\./);
+    expect(gravadas[0].mensagens).toEqual([
+      { papel: "cliente", texto: "pergunta de outro aparelho" },
+      { papel: "assistente", texto: "resposta guardada" },
+      { papel: "cliente", texto: "e no tamanho G?" },
+      { papel: "assistente", texto: "Resposta da consultora." },
+    ]);
+  });
+});
