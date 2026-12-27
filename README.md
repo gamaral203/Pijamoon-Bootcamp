@@ -35,7 +35,11 @@ O projeto foi entregue em 03/12/2026 e avaliado como entrega de referência, com
 | 4 | Sem testes do front | **18 testes de navegador** com Playwright (vitrine, filtros, busca inteligente, foto no hover, tema, gaveta do celular, produto, sacola, 404, acessibilidade com axe e login com SRP), rodando no CI a cada pull request. Com o Desafio 2 e o QA de 23/12, viraram **70** (GEO, painel de busca, consultora virtual e os achados do QA). |
 | 5 | README não diz onde a IA ajudou nem lista limitações | Seções [Como a IA foi usada](#como-a-ia-foi-usada) e [Limitações conhecidas](#limitações-conhecidas). |
 
-O avaliador também pediu uma **demonstração ao vivo do pedido de ponta a ponta**, porque o pedido exige login: fica para a apresentação.
+O avaliador também pediu uma **demonstração do pedido de ponta a ponta**, porque o pedido exige login. A gravação abaixo foi feita no site no ar, em 27/12/2026, com uma conta temporária (apagada depois, junto com o pedido): escolher o tamanho, pôr na sacola, finalizar, entrar, preencher o endereço, pagar com Pix e ver o pedido passar de "Processando" a "Confirmado", com o recado escrito pelo Amazon Bedrock, até aparecer em "Meus pedidos".
+
+<p align="center">
+  <img src="docs/compra-ponta-a-ponta.gif" width="720" alt="Compra de ponta a ponta no site no ar: o cliente escolhe o tamanho M do Pijama Margaridas da Noite, adiciona à sacola, clica em Finalizar compra, entra na conta, preenche o endereço, escolhe Pix e confirma; o pedido aparece como Processando, depois Confirmado com um recado personalizado, e por fim na lista de Meus pedidos">
+</p>
 
 ## QA exploratório (workshop de 23/12/2026)
 
